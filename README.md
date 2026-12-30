@@ -21,6 +21,7 @@ App web cài lên điện thoại (iPhone và Android), dùng cá nhân.
 | Mục | Nguồn | Khi nào mới |
 |---|---|---|
 | Lịch, tỉ số, bảng xếp hạng, đội 1 | ESPN | Mỗi lần mở app hoặc bấm Cập nhật |
+| Tỉ số trận đang đá | ESPN | 30 giây một lần khi app đang mở |
 | Chấn thương đội 1 | Fantasy Premier League | GitHub lấy 2 lần/ngày |
 | U21, U18, cho mượn | Wikipedia | Mỗi ngày một lần khi mở app, hoặc bấm Cập nhật |
 

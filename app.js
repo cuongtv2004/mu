@@ -112,7 +112,31 @@ async function refresh(all){
   $('error').textContent = bad.length === jobs.length ? 'Không có kết nối. Đang hiện dữ liệu đã lưu lần trước.' : 'Chưa tải được: ' + bad.join(', ') + '. Bấm Cập nhật để thử lại.';
   busy = false; $('refresh').classList.remove('busy'); $('refresh').disabled = false; render();
 }
-function stamp(){ const t = load('last')?.t; $('stamp').textContent = busy ? 'Đang cập nhật…' : t ? 'Cập nhật ' + hm(t) + ', ' + dm(t) : 'Chưa có dữ liệu'; }
+/* ---------- tỉ số trực tiếp ---------- */
+// Chỉ tải bảng tỉ số trong ngày của giải đang có trận, nên nhẹ hơn nhiều so với cập nhật toàn bộ.
+const LEAGUES = ['eng.1','uefa.champions','uefa.europa'];
+const espnDay = d => new Date(new Date(d) - 5 * 36e5).toISOString().slice(0, 10).replace(/-/g, '');
+const maybeLive = m => { const t = Date.now() - new Date(m.d); return m.st !== 'post' && !off(m) && t > -5 * 6e4 && t < 4 * 36e5; };
+let polling = false;
+async function pollLive(){
+  if(polling || busy || document.hidden) return;
+  const stores = ['mu', ...LEAGUES.flatMap(l => monthKeys('next').map(k => 'm:' + l + ':' + k))];
+  const want = new Set(stores.flatMap(k => (data(k) || []).filter(maybeLive).map(m => m.l + '|' + espnDay(m.d))));
+  if(!want.size) return;
+  polling = true;
+  try{
+    const res = await Promise.allSettled([...want].map(async w => { const [l, d] = w.split('|'); return (await get(SOC + l + '/scoreboard?limit=100&dates=' + d)).events.map(e => match(e, l)); }));
+    const ok = res.filter(x => x.status === 'fulfilled'), fresh = new Map(ok.flatMap(x => x.value).map(m => [m.id, m]));
+    if(!ok.length) return;
+    let ended = false;
+    for(const k of stores){ const old = data(k); if(!old?.some(m => fresh.has(m.id))) continue;
+      const now = old.map(m => { const f = fresh.get(m.id); if(!f) return m; if(m.st !== 'post' && f.st === 'post') ended = true; return {...f, r: m.r}; });
+      if(JSON.stringify(now) !== JSON.stringify(old)) save(k, now); }
+    save('score', 1); render();
+    if(ended) refresh(); // hết trận thì tải lại bảng xếp hạng
+  } finally{ polling = false; }
+}
+function stamp(){ const t = Math.max(load('last')?.t || 0, load('score')?.t || 0); $('stamp').textContent = busy ? 'Đang cập nhật…' : t ? 'Cập nhật ' + hm(t) + ', ' + dm(t) : 'Chưa có dữ liệu'; }
 
 /* ---------- hiển thị ---------- */
 const hm = d => new Date(d).toLocaleTimeString('vi-VN', {hour: '2-digit', minute: '2-digit', hour12: false});
@@ -226,8 +250,8 @@ document.addEventListener('click', async e => {
   render(); scrollTo(0, 0);
 });
 const age5 = () => Date.now() - (load('last')?.t || 0);
-document.addEventListener('visibilitychange', () => { if(!document.hidden && age5() > 12e4) refresh(); });
-setInterval(() => { if(document.hidden) return; const live = (data('mu') || []).some(m => m.st !== 'post' && !off(m) && Math.abs(Date.now() - new Date(m.d) - 36e5) < 90 * 6e4);
-  if(age5() > (live ? 6e4 : 15 * 6e4)) refresh(); else if(state.tab === 'mu' && state.sub.mu === 'next' && $('count')) render(); }, 3e4);
+document.addEventListener('visibilitychange', () => { if(document.hidden) return; if(age5() > 12e4) refresh(); else pollLive(); });
+// Mỗi 30 giây: tải tỉ số nếu có trận đang đá. Mỗi 15 phút: tải lại toàn bộ.
+setInterval(() => { if(document.hidden) return; if(age5() > 15 * 6e4) return refresh(); pollLive(); if(state.tab === 'mu' && state.sub.mu === 'next' && $('count')) render(); }, 3e4);
 if('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 prune(); render(); refresh();
