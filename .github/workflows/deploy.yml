@@ -3,7 +3,8 @@ on:
   push:
     branches: [main]
   schedule:
-    - cron: "17 0,12 * * *" # 7:17 và 19:17 giờ Việt Nam
+    - cron: "17 0,12 * * *" # 7:17 và 19:17 giờ Việt Nam: chấn thương và dữ liệu ESPN
+    - cron: "4,19,34,49 * * * *" # mỗi 15 phút: chỉ dữ liệu ESPN dự phòng
   workflow_dispatch:
 permissions:
   contents: write
@@ -20,9 +21,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Lấy tin chấn thương
+        if: github.event.schedule != '4,19,34,49 * * * *'
         run: python3 scripts/fetch_injuries.py
         continue-on-error: true
       - name: Lưu lại dữ liệu
+        if: github.event.schedule != '4,19,34,49 * * * *'
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
@@ -30,6 +33,9 @@ jobs:
           git diff --cached --quiet || (git commit -m "Cập nhật chấn thương" && git push)
       - name: Gom file của app
         run: mkdir _site && cp -r index.html style.css app.js sw.js manifest.webmanifest icons data _site/
+      - name: Lưu sẵn dữ liệu ESPN
+        run: python3 scripts/fetch_espn.py _site/data/espn https://cuongtv2004.github.io/mu
+        continue-on-error: true
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:

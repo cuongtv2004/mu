@@ -27,5 +27,7 @@ App web cài lên điện thoại (iPhone và Android), dùng cá nhân.
 | Chấn thương đội 1 | Fantasy Premier League | GitHub lấy 2 lần/ngày |
 | U21, U18, cho mượn | Wikipedia | Mỗi ngày một lần khi mở app, hoặc bấm Cập nhật |
 
+Mạng nào không vào được ESPN (ví dụ một số mạng 4G) thì app tự dùng bản GitHub lưu sẵn, làm mới khoảng 15 phút một lần, và báo giờ của bản lưu.
+
 Sang mùa mới app tự nhận lịch và giải đấu, không cần cài lại.
 ESPN không cam kết giữ nguyên nguồn này; nếu một mục báo "Chưa tải được" nhiều ngày thì cần sửa `app.js`.

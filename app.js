@@ -16,7 +16,28 @@ function save(k, d){ mem[k] = {t: Date.now(), d}; try{ localStorage.setItem('mu:
 const data = k => load(k)?.d;
 
 async function get(url){
-  const c = new AbortController(), t = setTimeout(() => c.abort(), 25000);
+  if(!url.startsWith(API)) return getJSON(url);
+  const host = await route();
+  if(host !== 'file') try{ return await getJSON(url.replace(API, host)); }catch(e){ if(/^HTTP 4/.test(e.message)) throw e; }
+  return getJSON(snapshot(url));
+}
+/* Một số mạng 4G không vào được ESPN. Mỗi 5 phút app thử đường vào một lần;
+   nếu bị chặn thì đọc bản GitHub lưu sẵn 15 phút một lần (scripts/fetch_espn.py). */
+const HOSTS = [API, 'https://site.web.api.espn.com/apis/'];
+let way = null, wayAt = 0, probing = null, saved = null;
+function route(){
+  if(way && Date.now() - wayAt < 5 * 6e4) return Promise.resolve(way);
+  return probing ??= new Promise(done => {
+    let left = HOSTS.length; const fail = () => --left || done('file');
+    HOSTS.forEach((h, i) => setTimeout(() => getJSON(h + 'site/v2/sports/soccer/eng.1/scoreboard?limit=1', 6000).then(() => done(h), fail), i * 800));
+  }).then(async h => { if(h === 'file') try{ saved = (await getJSON('data/espn/meta.json')).updated; }catch{} way = h; wayAt = Date.now(); probing = null; return h; });
+}
+// Tên file phải khớp với hàm name() trong scripts/fetch_espn.py. Bản lưu chỉ có theo tháng, không theo ngày.
+const snapshot = url => 'data/espn/' + url.slice(API.length).replace(/^(site\/)?v2\/sports\/soccer\//, '').replace(/limit=\d+&?/, '').replace(/(dates=\d{6})\d\d$/, '$1').replace(/[^a-z0-9.]+/gi, '_') + '.json';
+addEventListener('online', () => { way = null; });
+navigator.connection?.addEventListener?.('change', () => { way = null; });
+async function getJSON(url, ms = 25000){
+  const c = new AbortController(), t = setTimeout(() => c.abort(), ms);
   try{ const r = await fetch(url, {signal: c.signal, cache: 'no-store'}); if(!r.ok) throw Error('HTTP ' + r.status); return await r.json(); }
   finally{ clearTimeout(t); }
 }
@@ -144,7 +165,7 @@ const state = {tab: 'mu', sub: {mu: 'next', squad: 'inj', 'eng.1': 'fix', 'uefa.
 const month = l => state.month[l] || 'next';
 let busy = false;
 async function refresh(all){
-  if(busy) return; busy = true; $('refresh').classList.add('busy'); $('refresh').disabled = true; stamp();
+  if(busy) return; busy = true; if(all) way = null; $('refresh').classList.add('busy'); $('refresh').disabled = true; stamp();
   const mu = loadMU();
   const jobs = [['lịch MU', () => mu], ['đội hình ra sân', () => mu.catch(() => {}).then(loadLineups)], ['chấn thương', loadInjuries], ['đội hình', loadRoster]];
   for(const l of ['eng.1','uefa.champions','uefa.europa']) jobs.push(['BXH ' + COMP[l], () => loadTable(l)], ['lịch ' + COMP[l], () => loadLeague(l, month(l))]);
@@ -153,8 +174,8 @@ async function refresh(all){
   const bad = jobs.filter((_, i) => res[i].status === 'rejected').map(j => j[0]);
   res.forEach((r, i) => r.status === 'rejected' && console.warn(jobs[i][0], r.reason));
   if(bad.length < jobs.length) save('last', 1);
-  $('error').hidden = !bad.length;
-  $('error').textContent = bad.length === jobs.length ? 'Không có kết nối. Đang hiện dữ liệu đã lưu lần trước.' : 'Chưa tải được: ' + bad.join(', ') + '. Bấm Cập nhật để thử lại.';
+  const msg = bad.length === jobs.length ? 'Không có kết nối. Đang hiện dữ liệu đã lưu lần trước.' : bad.length ? 'Chưa tải được: ' + bad.join(', ') + '. Bấm Cập nhật để thử lại.' : '';
+  notice(msg);
   busy = false; $('refresh').classList.remove('busy'); $('refresh').disabled = false; render();
 }
 /* ---------- tỉ số trực tiếp ---------- */
@@ -179,9 +200,14 @@ async function pollLive(){
     for(const k of stores){ const old = data(k); if(!old?.some(m => fresh.has(m.id))) continue;
       const now = old.map(m => { const f = fresh.get(m.id); if(!f) return m; if(m.st !== 'post' && f.st === 'post') ended = true; return {...f, r: m.r}; });
       if(JSON.stringify(now) !== JSON.stringify(old)) save(k, now); }
+    if(way === 'file') try{ saved = (await getJSON('data/espn/meta.json')).updated; notice(''); }catch{}
     save('score', 1); render();
     if(ended) refresh(); // hết trận thì tải lại bảng xếp hạng
   } finally{ polling = false; }
+}
+function notice(msg){
+  const slow = way === 'file' && saved ? `Mạng này không vào được ESPN. Đang dùng bản lưu lúc ${hm(saved)} ${dm(saved)}, tỉ số có thể chậm. Đổi sang Wi-Fi để xem trực tiếp.` : '';
+  $('error').textContent = [msg, slow].filter(Boolean).join(' '); $('error').hidden = !$('error').textContent;
 }
 function stamp(){ const t = Math.max(load('last')?.t || 0, load('score')?.t || 0); $('stamp').textContent = busy ? 'Đang cập nhật…' : t ? 'Cập nhật ' + hm(t) + ', ' + dm(t) : 'Chưa có dữ liệu'; }
 
@@ -302,7 +328,7 @@ document.addEventListener('click', async e => {
   if(d.tab) state.tab = d.tab; else if(d.sub) state.sub[state.tab] = d.sub; else if(d.comp) state.comp = d.comp; else if(d.side){ state.side = d.side; return render(); }
   else if(d.go){ state.tab = d.go; state.sub[d.go] = 'table'; }
   else if(d.month){ const l = state.tab; state.month[l] = d.month; render(); scrollTo(0, 0);
-    try{ await loadLeague(l, d.month); $('error').hidden = true; }catch{ $('error').hidden = false; $('error').textContent = 'Chưa tải được lịch tháng này. Bấm Cập nhật để thử lại.'; } return render(); }
+    try{ await loadLeague(l, d.month); notice(''); }catch{ notice('Chưa tải được lịch tháng này. Bấm Cập nhật để thử lại.'); } return render(); }
   else return;
   render(); scrollTo(0, 0);
 });
