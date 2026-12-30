@@ -1,0 +1,233 @@
+'use strict';
+const API = 'https://site.api.espn.com/apis/', SOC = API + 'site/v2/sports/soccer/', MU = '360';
+const WIKI = 'https://en.wikipedia.org/w/api.php?action=parse&page=Manchester_United_F.C._Reserves_and_Academy&prop=text&format=json&formatversion=2&redirects=1&origin=*';
+const COMP = {'eng.1':'Ngoại hạng Anh','uefa.champions':'Cúp C1','uefa.europa':'Cúp C2','uefa.europa.conf':'Cúp C3','eng.fa':'Cúp FA','eng.league_cup':'Cúp Liên đoàn (Carabao)','eng.charity':'Siêu cúp Anh','uefa.super_cup':'Siêu cúp châu Âu','fifa.cwc':'FIFA Club World Cup'};
+const SHORT = {'eng.league_cup':'Carabao'};
+const CUPS = ['eng.fa','eng.league_cup'];
+const TABS = [['mu','MU','Man United','Manchester United'],['squad','XI','Đội hình','Đội hình MU'],['eng.1','PL','Ngoại hạng','Ngoại hạng Anh'],['uefa.champions','C1','Champions','Cúp C1 – Champions League'],['uefa.europa','C2','Europa','Cúp C2 – Europa League']];
+const SUBS = {mu:[['next','Sắp tới'],['past','Kết quả'],['table','Xếp hạng']],squad:[['inj','Chấn thương'],['first','Đội 1'],['u21','U21'],['u18','U18'],['loan','Cho mượn']],league:[['fix','Lịch đấu'],['table','Bảng xếp hạng']]};
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
+
+/* ---------- lưu trữ trên máy ---------- */
+const mem = {};
+function load(k){ if(!(k in mem)) try{ mem[k] = JSON.parse(localStorage.getItem('mu:' + k)); }catch{ mem[k] = null; } return mem[k]; }
+function save(k, d){ mem[k] = {t: Date.now(), d}; try{ localStorage.setItem('mu:' + k, JSON.stringify(mem[k])); }catch{} }
+const data = k => load(k)?.d;
+
+async function get(url){
+  const c = new AbortController(), t = setTimeout(() => c.abort(), 25000);
+  try{ const r = await fetch(url, {signal: c.signal, cache: 'no-store'}); if(!r.ok) throw Error('HTTP ' + r.status); return await r.json(); }
+  finally{ clearTimeout(t); }
+}
+
+/* ---------- chuẩn hoá dữ liệu ---------- */
+function match(e, slug){
+  const c = e.competitions[0], st = (c.status || e.status).type;
+  const side = h => { const x = c.competitors.find(y => y.homeAway === h) || {}; const t = x.team || {};
+    return {id: t.id, n: t.shortDisplayName || t.displayName || 'Chưa xác định', s: typeof x.score === 'object' ? x.score?.displayValue : x.score, p: x.shootoutScore, w: x.winner}; };
+  return {id: e.id, l: slug || e.league?.slug, d: e.date, tv: e.timeValid !== false && c.timeValid !== false, h: side('home'), a: side('away'), st: st.state, sn: st.name, sd: st.shortDetail, r: e.seasonType?.name || e.season?.slug || '', v: c.venue?.fullName || ''};
+}
+const friendly = m => !m.l || /friendly/i.test(m.l) || /friendly/i.test(m.r);
+
+async function loadMU(){
+  const res = await Promise.all(['?fixture=true',''].map(q => get(SOC + 'all/teams/' + MU + '/schedule' + q)));
+  const map = {}; const add = (evs, slug) => (evs || []).forEach(e => { const m = match(e, slug); if(!friendly(m)) map[m.id] = m; });
+  res.forEach(r => add(r.events));
+  // Danh sách "tất cả" có thể bị giới hạn số trận, nên lấy thêm kết quả riêng từng giải.
+  const slugs = [...new Set([...Object.values(map).map(m => m.l), 'eng.1', ...CUPS])];
+  const extra = await Promise.allSettled(slugs.map(s => get(SOC + s + '/teams/' + MU + '/schedule')));
+  extra.forEach((r, i) => r.status === 'fulfilled' && (r.value.events || []).forEach(e => { if(!map[e.id]) add([e], slugs[i]); }));
+  // Tỉ số đang đá lấy từ bảng tỉ số trong ngày.
+  const near = Object.values(map).filter(m => Math.abs(new Date(m.d) - Date.now()) < 5 * 36e5);
+  await Promise.allSettled(near.map(async m => { const day = new Date(new Date(m.d) - 5 * 36e5).toISOString().slice(0, 10).replace(/-/g, '');
+    const x = (await get(SOC + m.l + '/scoreboard?limit=100&dates=' + day)).events.find(e => e.id === m.id); if(x) map[m.id] = {...match(x, m.l), r: m.r}; }));
+  if(!Object.keys(map).length) throw Error('không có trận nào');
+  // Sang mùa mới: khi đã có lịch mới thì bỏ các trận của mùa trước.
+  const start = new Date(seasonYear(), 6, 1), list = Object.values(map).sort((a, b) => a.d < b.d ? -1 : 1), cur = list.filter(m => new Date(m.d) >= start);
+  save('mu', cur.length ? cur : list);
+}
+async function loadTable(l){
+  const g = (await get(API + 'v2/sports/soccer/' + l + '/standings')).children?.[0]?.standings?.entries;
+  if(!g?.length) throw Error('bảng xếp hạng trống');
+  save('table:' + l, g.map(e => { const s = n => e.stats.find(x => x.name === n); return {id: e.team.id, n: e.team.shortDisplayName, r: s('rank')?.value, gp: s('gamesPlayed')?.value, w: s('wins')?.value, dr: s('ties')?.value, lo: s('losses')?.value, gd: s('pointDifferential')?.displayValue, pt: s('points')?.value, z: e.note?.description, c: /^#[0-9a-f]{6}$/i.test(e.note?.color) ? e.note.color : ''}; }).sort((a, b) => a.r - b.r));
+}
+// Mùa giải tính từ tháng 7 năm nay đến tháng 6 năm sau.
+const seasonYear = () => { const n = new Date(); return n.getMonth() >= 6 ? n.getFullYear() : n.getFullYear() - 1; };
+function prune(){ const min = seasonYear() + '06'; try{ Object.keys(localStorage).forEach(k => { const m = k.match(/^mu:m:.+:(\d{6})$/); if(m && m[1] < min) localStorage.removeItem(k); }); }catch{} }
+const ym = d => d.getFullYear() + String(d.getMonth() + 1).padStart(2, '0');
+const addMonth = (d, n) => new Date(d.getFullYear(), d.getMonth() + n, 1);
+async function loadMonth(l, key){ save('m:' + l + ':' + key, (await get(SOC + l + '/scoreboard?limit=500&dates=' + key)).events.map(e => match(e, l))); }
+// Giờ Việt Nam đi trước giờ UTC: trận đêm cuối tháng nằm ở dữ liệu tháng trước.
+function monthKeys(sel){ const n = new Date();
+  if(sel === 'next') return [-1, 0, 1, 2].map(i => ym(addMonth(n, i)));
+  const d = new Date(+sel.slice(0, 4), +sel.slice(4) - 1, 1); return [-1, 0, 1].map(i => ym(addMonth(d, i))); }
+async function loadLeague(l, sel){ for(const r of await Promise.allSettled(monthKeys(sel).map(k => loadMonth(l, k)))) if(r.status === 'rejected') throw r.reason; }
+async function loadRoster(){
+  const a = (await get(SOC + 'eng.1/teams/' + MU + '/roster')).athletes; if(!a?.length) throw Error('đội hình trống');
+  save('roster', a.map(p => ({n: p.displayName, no: p.jersey, pos: p.position?.abbreviation, c: p.citizenship, dob: (p.dateOfBirth || '').slice(0, 10), age: p.age})));
+}
+async function loadAcademy(){
+  const doc = new DOMParser().parseFromString((await get(WIKI)).parse.text, 'text/html');
+  doc.querySelectorAll('style,sup.reference').forEach(x => x.remove());
+  const out = {u21: [], loan: [], u18: [], as: {}}; let h2 = '', h3 = '';
+  const txt = x => (x?.textContent || '').replace(/\s+/g, ' ').trim();
+  const bucket = () => /under-21/i.test(h2) ? (/loan/i.test(h3) ? 'loan' : /current squad/i.test(h3) ? 'u21' : '') : /under-18/i.test(h2) && /current squad/i.test(h3) ? 'u18' : '';
+  for(const el of doc.querySelectorAll('h2,h3,dd,table')){
+    if(el.tagName === 'H2'){ h2 = txt(el); h3 = ''; continue; } if(el.tagName === 'H3'){ h3 = txt(el); continue; }
+    const b = bucket(); if(!b) continue;
+    if(el.tagName === 'DD'){ const m = txt(el).match(/as of (\d+ \w+ \d{4})/i); if(m) out.as[b] = m[1]; continue; }
+    if(el.querySelector('table')) continue;
+    let head = null;
+    for(const tr of el.rows){ const cells = [...tr.cells], t = cells.map(txt);
+      if(!head){ if(t.some(x => /^player$/i.test(x))) head = t.map(x => x.toLowerCase()); continue; }
+      if(cells.length < 4) continue;
+      const at = re => { const i = head.findIndex(x => re.test(x)); return i < 0 ? '' : t[i] || ''; };
+      const raw = at(/^player/), lm = raw.match(/\((?:on loan )?at (.+?)(?: until (.+?))?\)/i);
+      const n = raw.replace(/\s*\(.*$/, '').replace(/\s*\[.*$/, ''); if(!n) continue;
+      const bd = at(/birth/).match(/\d{4}-\d\d-\d\d/);
+      // Đang cho mượn thì vào mục Cho mượn; hết hạn mượn thì coi như đã về U21.
+      const away = lm && !(new Date(lm[2]) < new Date()), dest = b === 'u18' ? b : away ? 'loan' : 'u21';
+      out[dest].push({n, no: at(/^(no|number)/).replace(/\D.*/, ''), pos: (at(/^pos/).match(/GK|DF|MF|FW/) || [''])[0], c: b === 'u18' ? '' : at(/^nat/), dob: bd?.[0] || '', at: away ? lm[1] : '', until: away ? lm[2] : ''});
+    } }
+  if(!out.u21.length || !out.u18.length) throw Error('trang đội trẻ đổi cấu trúc');
+  save('academy', out);
+}
+async function loadInjuries(){ const j = await get('data/injuries.json'); if(!Array.isArray(j.players)) throw Error('sai dữ liệu'); save('inj', j); }
+
+/* ---------- cập nhật ---------- */
+const state = {tab: 'mu', sub: {mu: 'next', squad: 'inj', 'eng.1': 'fix', 'uefa.champions': 'fix', 'uefa.europa': 'fix'}, month: {}, comp: 'all'};
+const month = l => state.month[l] || 'next';
+let busy = false;
+async function refresh(all){
+  if(busy) return; busy = true; $('refresh').classList.add('busy'); $('refresh').disabled = true; stamp();
+  const jobs = [['lịch MU', loadMU], ['chấn thương', loadInjuries], ['đội hình', loadRoster]];
+  for(const l of ['eng.1','uefa.champions','uefa.europa']) jobs.push(['BXH ' + COMP[l], () => loadTable(l)], ['lịch ' + COMP[l], () => loadLeague(l, month(l))]);
+  if(all || !load('academy') || Date.now() - load('academy').t > 864e5) jobs.push(['đội trẻ', loadAcademy]);
+  const res = await Promise.allSettled(jobs.map(([, f]) => f().then(render)));
+  const bad = jobs.filter((_, i) => res[i].status === 'rejected').map(j => j[0]);
+  res.forEach((r, i) => r.status === 'rejected' && console.warn(jobs[i][0], r.reason));
+  if(bad.length < jobs.length) save('last', 1);
+  $('error').hidden = !bad.length;
+  $('error').textContent = bad.length === jobs.length ? 'Không có kết nối. Đang hiện dữ liệu đã lưu lần trước.' : 'Chưa tải được: ' + bad.join(', ') + '. Bấm Cập nhật để thử lại.';
+  busy = false; $('refresh').classList.remove('busy'); $('refresh').disabled = false; render();
+}
+function stamp(){ const t = load('last')?.t; $('stamp').textContent = busy ? 'Đang cập nhật…' : t ? 'Cập nhật ' + hm(t) + ', ' + dm(t) : 'Chưa có dữ liệu'; }
+
+/* ---------- hiển thị ---------- */
+const hm = d => new Date(d).toLocaleTimeString('vi-VN', {hour: '2-digit', minute: '2-digit', hour12: false});
+const dm = d => { d = new Date(d); return d.getDate() + '/' + (d.getMonth() + 1); };
+const day = d => { d = new Date(d); const mid = x => new Date(x.getFullYear(), x.getMonth(), x.getDate()), diff = Math.round((mid(d) - mid(new Date())) / 864e5);
+  const w = ['Chủ nhật','Thứ hai','Thứ ba','Thứ tư','Thứ năm','Thứ sáu','Thứ bảy'][d.getDay()]; return ({'-1':'Hôm qua, ','0':'Hôm nay, ','1':'Ngày mai, '}[diff] || '') + (Math.abs(diff) < 2 ? w.toLowerCase() : w) + ' ' + dm(d); };
+const img = id => id ? `<img loading="lazy" alt="" src="https://a.espncdn.com/combiner/i?img=/i/teamlogos/soccer/500/${encodeURIComponent(id)}.png&w=80&h=80" onerror="this.style.visibility='hidden'">` : '<span></span>';
+const comp = l => COMP[l] || l;
+function round(r){ r = String(r).replace(/-/g, ' ').toLowerCase();
+  const m = [[/league phase/,'Vòng phân hạng'],[/playoff|play off/,'Play-off'],[/round of 16/,'Vòng 1/8'],[/quarter/,'Tứ kết'],[/semi/,'Bán kết'],[/first round/,'Vòng 1'],[/second round/,'Vòng 2'],[/third round/,'Vòng 3'],[/fourth round/,'Vòng 4'],[/fifth round/,'Vòng 5'],[/^final$/,'Chung kết']].find(x => x[0].test(r)); return m ? m[1] : ''; }
+const off = m => ({STATUS_POSTPONED:'Hoãn', STATUS_CANCELED:'Huỷ', STATUS_ABANDONED:'Bị dừng', STATUS_SUSPENDED:'Tạm dừng'})[m.sn];
+const played = m => m.st !== 'pre' && !off(m);
+function status(m){ if(off(m)) return off(m); if(m.st === 'in') return m.sn === 'STATUS_HALFTIME' ? 'Nghỉ giữa hiệp' : 'Đang đá ' + (m.sd || ''); if(m.st === 'post') return m.h.p != null && m.a.p != null ? 'Luân lưu' : /AET|EXTRA/.test(m.sn) ? 'Sau hiệp phụ' : 'Kết thúc'; return ''; }
+function row(m, o = {}){
+  const team = x => `<div class="t ${x.id === MU ? 'mu' : ''} ${m.st === 'post' && (x === m.h ? m.a : m.h).w ? 'lose' : ''}">${img(x.id)}<span>${esc(x.n)}</span><b>${played(m) ? esc(x.s) + (x.p != null ? ` (${esc(x.p)})` : '') : ''}</b></div>`;
+  const st = status(m), when = st ? `<span class="${m.st === 'in' ? 'live' : ''}">${esc(st)}</span>` : m.tv ? `<span class="num">${hm(m.d)}</span>` : 'Chưa chốt giờ';
+  const meta = [o.comp && comp(m.l), round(m.r), o.comp && m.v].filter(Boolean).join(', ');
+  return `<div class="match"><div>${team(m.h)}${team(m.a)}</div><div class="when">${when}</div>${meta ? `<div class="meta">${esc(meta)}</div>` : ''}</div>`;
+}
+function byDay(list, o){ const g = new Map(); list.forEach(m => { const k = new Date(m.d).toDateString(); g.has(k) ? g.get(k).push(m) : g.set(k, [m]); });
+  return [...g.values()].map(v => `<section><h2>${day(v[0].d)}</h2><div class="box">${v.map(m => row(m, o)).join('')}</div></section>`).join(''); }
+const empty = (s, k) => `<p class="empty">${busy && k && !load(k) ? 'Đang tải…' : s}</p>`;
+const chips = (act, cur, xs) => `<div class="chips">${xs.map(([v, t]) => `<button type="button" data-${act}="${esc(v)}" aria-pressed="${v === cur}">${esc(t)}</button>`).join('')}</div>`;
+function countdown(m){ if(m.st === 'in') return status(m); if(!m.tv) return ''; const s = Math.floor((new Date(m.d) - Date.now()) / 6e4); if(s <= 0) return 'Sắp bắt đầu'; const d = Math.floor(s / 1440), h = Math.floor(s % 1440 / 60); return 'Còn ' + (d ? d + ' ngày ' : '') + (h ? h + ' giờ ' : '') + (d ? '' : s % 60 + ' phút'); }
+function hero(m){ const t = x => `<div>${img(x.id)}${esc(x.n)}</div>`;
+  return `<section class="hero"><p>${esc([comp(m.l), round(m.r)].filter(Boolean).join(', '))}</p><div class="teams">${t(m.h)}<span class="num">${played(m) ? esc(m.h.s) + '–' + esc(m.a.s) : m.tv ? hm(m.d) : '–'}</span>${t(m.a)}</div><p>${day(m.d)}${m.v ? ', ' + esc(m.v) : ''}</p><p class="count" id="count">${esc(countdown(m))}</p></section>`; }
+
+function viewMU(){
+  const all = data('mu') || [], sub = state.sub.mu; if(sub === 'table') return viewMUTable(all);
+  const up = all.filter(m => m.st !== 'post' && new Date(m.d) > Date.now() - 6 * 36e5), base = sub === 'next' ? up : all.filter(m => m.st === 'post').reverse();
+  const slugs = [...new Set(all.map(m => m.l))]; if(state.comp !== 'all' && !slugs.includes(state.comp)) state.comp = 'all';
+  let list = base.filter(m => state.comp === 'all' || m.l === state.comp), html = chips('comp', state.comp, [['all','Tất cả'], ...slugs.map(s => [s, SHORT[s] || comp(s)])]);
+  if(sub === 'next' && list.length){ html += hero(list[0]); list = list.slice(1); if(!list.length) return html; }
+  return html + (list.length ? byDay(list, {comp: true}) : empty(sub === 'next' ? 'Chưa có trận nào được xếp lịch ở giải này.' : 'Chưa có kết quả ở giải này.', 'mu'));
+}
+const ZONE = {'Champions League':'Dự Cúp C1','Europa League':'Dự Cúp C2','Conference League':'Dự Cúp C3','Relegation':'Xuống hạng','Eliminated':'Bị loại','Qualifies for round of 16':'Vào thẳng vòng 1/8','Knockout phase playoffs - seeded':'Đá play-off (hạt giống)','Knockout phase playoffs - unseeded':'Đá play-off (không hạt giống)'};
+const zone = z => ZONE[z] || (/conference/i.test(z) ? 'Dự Cúp C3' : /relegat/i.test(z) ? 'Xuống hạng' : z);
+function table(rows, legend){
+  const zs = new Map(rows.filter(r => r.z && r.c).map(r => [r.z, r.c]));
+  return `<div class="box"><table><thead><tr><th>#</th><th class="team">Đội</th><th><abbr title="Số trận">Tr</abbr></th><th>T</th><th>H</th><th>B</th><th><abbr title="Hiệu số">HS</abbr></th><th class="pts">Đ</th></tr></thead><tbody>${rows.map(r => `<tr class="${r.id === MU ? 'me' : ''}" ${r.c ? `style="--z:${r.c}"` : ''}><td>${esc(r.r)}</td><td class="team"><span>${img(r.id)}${esc(r.n)}</span></td><td>${esc(r.gp)}</td><td>${esc(r.w)}</td><td>${esc(r.dr)}</td><td>${esc(r.lo)}</td><td>${esc(r.gd)}</td><td class="pts">${esc(r.pt)}</td></tr>`).join('')}</tbody></table></div>` + (legend ? `<ul class="legend">${[...zs].map(([z, c]) => `<li><i style="background:${c}"></i>${esc(zone(z))}</li>`).join('')}</ul>` : '');
+}
+function viewMUTable(all){
+  const leagues = ['eng.1','uefa.champions','uefa.europa'].filter(l => data('table:' + l)?.some(r => r.id === MU));
+  let html = leagues.map(l => { const t = data('table:' + l), i = t.findIndex(r => r.id === MU), s = Math.max(0, Math.min(i - 2, t.length - 5));
+    return `<section><h2>${comp(l)} <small>hạng ${t[i].r}/${t.length}</small></h2>${table(t.slice(s, s + 5))}<button class="link" type="button" data-go="${l}">Xem đầy đủ</button></section>`; }).join('');
+  const cups = [...new Set([...CUPS, ...all.map(m => m.l)])].filter(l => !leagues.includes(l) && all.some(m => m.l === l));
+  if(cups.length) html += `<section><h2>Các cúp loại trực tiếp</h2><div class="box">${cups.map(l => { const ms = all.filter(m => m.l === l), nx = ms.find(m => m.st !== 'post'), la = ms.filter(m => m.st === 'post' && !off(m)).pop(); let s;
+    const opp = m => (m.h.id === MU ? m.a : m.h).n, score = m => `${m.h.s}–${m.a.s}`;
+    if(nx) s = `Gặp ${opp(nx)}, ${day(nx.d).toLowerCase()}`; else if(la){ const me = la.h.id === MU ? la.h : la.a, lost = (la.h.id === MU ? la.a : la.h).w, single = !/semi/i.test(la.r); s = (single && lost ? 'Đã bị loại. ' : me.w ? 'Thắng trận gần nhất. ' : '') + `Gặp ${opp(la)}, tỉ số ${score(la)} (${dm(la.d)})`; }
+    return `<div class="row"><b>${esc([comp(l), round((nx || la)?.r)].filter(Boolean).join(', '))}</b><small>${esc(s)}</small></div>`; }).join('')}</div></section>`;
+  return html || empty('Chưa có bảng xếp hạng.', 'table:eng.1');
+}
+
+/* ----- đội hình ----- */
+const tokens = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/ı/g, 'i').toLowerCase().split(/[^a-z]+/).filter(x => x.length > 1);
+function injuryOf(p){ let best = null, top = 0; const a = tokens(p.n);
+  for(const q of data('inj')?.players || []){ const b = tokens(q.name), n = a.filter(x => b.includes(x)).length, same = p.dob && p.dob === q.dob, s = n + (same ? 1 : 0); if((n >= 2 || (n && (same || a.length === 1))) && s > top){ top = s; best = q; } }
+  return best && 'dis'.includes(best.status) ? best : null; }
+const PART = {hamstring:'gân kheo',knee:'đầu gối',ankle:'mắt cá chân',shin:'ống chân',calf:'bắp chân',thigh:'đùi',groin:'háng',hip:'hông',back:'lưng',foot:'bàn chân',shoulder:'vai',head:'đầu',muscle:'cơ',muscular:'cơ',achilles:'gân gót',hand:'bàn tay',wrist:'cổ tay',toe:'ngón chân',rib:'xương sườn',neck:'cổ',arm:'cánh tay',face:'mặt',facial:'mặt',eye:'mắt'};
+const MON = {jan:1,feb:2,mar:3,apr:4,may:5,jun:6,jul:7,aug:8,sep:9,oct:10,nov:11,dec:12};
+function viNews(s){ return String(s || '').split(' - ').map(x => { let m;
+  if((m = x.match(/^(\w+) injury$/i))) return /unspecified/i.test(m[1]) ? 'Chấn thương chưa công bố' : PART[m[1].toLowerCase()] ? 'Chấn thương ' + PART[m[1].toLowerCase()] : x;
+  if(/^knock$/i.test(x)) return 'Va chạm nhẹ'; if(/^illness$/i.test(x)) return 'Bị ốm'; if(/^unknown return date$/i.test(x)) return 'chưa rõ ngày trở lại';
+  if((m = x.match(/^(\d+)% chance of playing$/i))) return m[1] + '% khả năng ra sân';
+  if((m = x.match(/^expected back (\d+) (\w{3})\w*$/i)) && MON[m[2].toLowerCase()]) return `dự kiến trở lại ${m[1]}/${MON[m[2].toLowerCase()]}`;
+  if((m = x.match(/^suspended until (\d+) (\w{3})\w*$/i)) && MON[m[2].toLowerCase()]) return `Treo giò đến ${m[1]}/${MON[m[2].toLowerCase()]}`; return x; }).join(', '); }
+const tag = q => q ? `<span class="tag ${q.status === 'd' ? 'd' : 'i'}">${q.status === 'd' ? (q.chance != null ? q.chance + '% ra sân' : 'Chưa chắc') : q.status === 's' ? 'Treo giò' : 'Nghỉ đấu'}</span>` : '';
+const POS = {G:'Thủ môn',GK:'Thủ môn',D:'Hậu vệ',DF:'Hậu vệ',M:'Tiền vệ',MF:'Tiền vệ',F:'Tiền đạo',FW:'Tiền đạo'};
+function age(dob){ const b = new Date(dob), n = new Date(); return n.getFullYear() - b.getFullYear() - (n < new Date(n.getFullYear(), b.getMonth(), b.getDate()) ? 1 : 0); }
+function players(list, inj){ const g = {}; list.forEach(p => (g[POS[p.pos] || 'Khác'] ??= []).push(p));
+  return ['Thủ môn','Hậu vệ','Tiền vệ','Tiền đạo','Khác'].filter(k => g[k]).map(k => `<section><h2>${k} <small>${g[k].length} người</small></h2><div class="box">${g[k].sort((a, b) => (+a.no || 999) - (+b.no || 999)).map(p => { const q = inj && injuryOf(p);
+    const sub = p.at ? `${p.at}${p.until ? ', đến ' + viDate(p.until) : ''}` : [p.dob && age(p.dob) + ' tuổi', p.c].filter(Boolean).join(', ');
+    return `<div class="player"><span class="num">${esc(p.no || '–')}</span><div>${esc(p.n)}<small>${esc(sub)}</small></div>${tag(q)}</div>`; }).join('')}</div></section>`).join(''); }
+const viDate = s => { const d = new Date(s); return isNaN(d) ? s : dm(d) + '/' + d.getFullYear(); };
+function viewSquad(){
+  const sub = state.sub.squad;
+  if(sub === 'inj'){ const j = data('inj'); if(!j) return empty('Chưa có dữ liệu chấn thương. Bấm Cập nhật để thử lại.', 'inj');
+    const list = j.players.filter(p => 'dis'.includes(p.status)), old = (Date.now() - new Date(j.updated)) / 864e5 > 8;
+    const sec = (t, f) => { const x = list.filter(f).sort((a, b) => (b.since || '') < (a.since || '') ? -1 : 1); return x.length ? `<section><h2>${t} <small>${x.length} người</small></h2><div class="box">${x.map(p => `<div class="player" style="grid-template-columns:1fr auto"><div><b>${esc(p.name)}</b><small>${esc(viNews(p.news))}</small>${p.since ? `<small>Tin ngày ${dm(p.since)}</small>` : ''}</div>${tag(p)}</div>`).join('')}</div></section>` : ''; };
+    return (sec('Nghỉ thi đấu', p => p.status !== 'd') + sec('Chưa chắc ra sân', p => p.status === 'd') || empty('Hiện không có ca chấn thương nào.')) + `<section><p class="note">${old ? '<b class="live">Dữ liệu đã cũ. Kiểm tra tác vụ tự động trên GitHub.</b><br>' : ''}Theo Fantasy Premier League, lấy lúc ${hm(j.updated)} ${dm(j.updated)}. Chỉ có đội 1; đội trẻ không công bố chấn thương.</p></section>`; }
+  if(sub === 'first'){ const r = data('roster'); return r ? players(r, true) : empty('Chưa có đội hình.', 'roster'); }
+  const a = data('academy'); if(!a) return empty('Chưa có dữ liệu đội trẻ. Bấm Cập nhật để thử lại.', 'academy');
+  const as = a.as[sub]; return players(a[sub]) + `<section><p class="note">Theo Wikipedia${as ? ', danh sách tính đến ' + viDate(as) : ''}.</p></section>`;
+}
+function viewLeague(l){
+  if(state.sub[l] === 'table'){ const t = data('table:' + l); return t ? `<section>${table(t, true)}</section>` : empty('Chưa có bảng xếp hạng.', 'table:' + l); }
+  const sel = month(l), n = new Date(), y = seasonYear(), months = [];
+  // Ngoại hạng Anh: tháng 8 đến tháng 5. Cúp châu Âu: tháng 9 đến tháng 6.
+  const first = l === 'eng.1' ? 7 : 8; for(let i = first; i < first + 10; i++){ const d = new Date(y, i, 1); months.push([ym(d), 'Tháng ' + (d.getMonth() + 1)]); }
+  const map = {}; monthKeys(sel).forEach(k => (data('m:' + l + ':' + k) || []).forEach(m => map[m.id] = m));
+  let list = Object.values(map).sort((a, b) => a.d < b.d ? -1 : 1);
+  if(sel === 'next'){ const from = new Date(n.getFullYear(), n.getMonth(), n.getDate() - 1); list = list.filter(m => new Date(m.d) >= from).slice(0, 60); } else list = list.filter(m => ym(new Date(m.d)) === sel);
+  return chips('month', sel, [['next','Sắp tới'], ...months]) + (list.length ? byDay(list) : empty(sel === 'next' ? 'Chưa có trận nào được xếp lịch.' : 'Không có trận nào trong tháng này.', 'm:' + l + ':' + monthKeys(sel)[1]));
+}
+function render(){
+  const t = state.tab, sx = document.querySelector('.chips')?.scrollLeft || 0;
+  $('title').textContent = TABS.find(x => x[0] === t)[3];
+  $('subnav').innerHTML = `<div class="seg">${(SUBS[t] || SUBS.league).map(([k, n]) => `<button type="button" data-sub="${k}" aria-pressed="${state.sub[t] === k}">${n}</button>`).join('')}</div>`;
+  $('tabs').innerHTML = TABS.map(([k, g, n]) => `<button type="button" data-tab="${k}" ${k === t ? 'aria-current="page"' : ''}><span class="glyph">${g}</span>${n}</button>`).join('');
+  $('main').innerHTML = t === 'mu' ? viewMU() : t === 'squad' ? viewSquad() : viewLeague(t);
+  const c = document.querySelector('.chips'); if(c) c.scrollLeft = sx; stamp();
+}
+document.addEventListener('click', async e => {
+  const b = e.target.closest('button'); if(!b) return; const d = b.dataset;
+  if(b.id === 'refresh') return refresh(true);
+  if(d.tab) state.tab = d.tab; else if(d.sub) state.sub[state.tab] = d.sub; else if(d.comp) state.comp = d.comp;
+  else if(d.go){ state.tab = d.go; state.sub[d.go] = 'table'; }
+  else if(d.month){ const l = state.tab; state.month[l] = d.month; render(); scrollTo(0, 0);
+    try{ await loadLeague(l, d.month); $('error').hidden = true; }catch{ $('error').hidden = false; $('error').textContent = 'Chưa tải được lịch tháng này. Bấm Cập nhật để thử lại.'; } return render(); }
+  else return;
+  render(); scrollTo(0, 0);
+});
+const age5 = () => Date.now() - (load('last')?.t || 0);
+document.addEventListener('visibilitychange', () => { if(!document.hidden && age5() > 12e4) refresh(); });
+setInterval(() => { if(document.hidden) return; const live = (data('mu') || []).some(m => m.st !== 'post' && !off(m) && Math.abs(Date.now() - new Date(m.d) - 36e5) < 90 * 6e4);
+  if(age5() > (live ? 6e4 : 15 * 6e4)) refresh(); else if(state.tab === 'mu' && state.sub.mu === 'next' && $('count')) render(); }, 3e4);
+if('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+prune(); render(); refresh();

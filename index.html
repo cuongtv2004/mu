@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Lịch MU</title>
+<meta name="description" content="Lịch thi đấu, đội hình và bảng xếp hạng Manchester United">
+<meta name="theme-color" content="#b80d18">
+<meta name="robots" content="noindex">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Lịch MU">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/192.png">
+<link rel="apple-touch-icon" href="icons/180.png">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <div><h1 id="title">Manchester United</h1><p id="stamp" role="status"></p></div>
+  <button id="refresh" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 6.3M20 4v7h-7"/></svg><span>Cập nhật</span></button>
+</header>
+<div id="error" role="alert" hidden></div>
+<div id="subnav"></div>
+<main id="main"></main>
+<nav id="tabs" aria-label="Mục chính"></nav>
+<script src="app.js"></script>
+</body>
+</html>
