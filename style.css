@@ -36,3 +36,9 @@ td:first-child{border-left:5px solid var(--z,transparent);width:36px}td.team,th.
 .link{color:var(--redtext);font-weight:600;min-height:44px;padding:0}.empty,.note{color:var(--mute)}.note{font-size:13px;margin:10px 0 0}.empty{padding:24px 12px;text-align:center}
 #tabs{position:fixed;inset:auto 0 0;z-index:3;display:flex;background:var(--card);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}
 #tabs button{flex:1;min-height:62px;padding:6px 0;font-size:12px;color:var(--mute);min-width:0}.glyph{display:block;font-size:23px;line-height:1.1}#tabs [aria-current]{color:var(--redtext);font-weight:600;box-shadow:inset 0 3px var(--redtext)}
+.flush{padding:0 0 10px}
+.pitch{background:#1f6b41;border-radius:10px;padding:14px 4px;display:grid;gap:12px;color:#fff;position:relative;overflow:hidden}
+.pitch:before{content:"";position:absolute;inset:8px;border:1px solid #ffffff59;border-radius:4px}.pitch:after{content:"";position:absolute;left:50%;bottom:8px;width:44%;height:13%;transform:translateX(-50%);border:1px solid #ffffff59}
+.pitch ul{list-style:none;margin:0;padding:0;display:flex;justify-content:space-evenly;position:relative;z-index:1}.pitch li{flex:1;min-width:0;max-width:84px;text-align:center}
+.pitch .num{display:grid;place-items:center;width:36px;height:36px;margin:0 auto 3px;border-radius:50%;background:#b80d18;font-size:19px;border:2px solid #fff}.pitch.opp .num{background:#1b1716}.pitch .doubt .num{border:3px solid #f6c945}
+.pitch b{display:block;font-size:12px;line-height:1.2;overflow-wrap:break-word;text-shadow:0 1px 2px #0009}

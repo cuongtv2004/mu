@@ -65,7 +65,7 @@ function monthKeys(sel){ const n = new Date();
 async function loadLeague(l, sel){ for(const r of await Promise.allSettled(monthKeys(sel).map(k => loadMonth(l, k)))) if(r.status === 'rejected') throw r.reason; }
 async function loadRoster(){
   const a = (await get(SOC + 'eng.1/teams/' + MU + '/roster')).athletes; if(!a?.length) throw Error('đội hình trống');
-  save('roster', a.map(p => ({n: p.displayName, no: p.jersey, pos: p.position?.abbreviation, c: p.citizenship, dob: (p.dateOfBirth || '').slice(0, 10), age: p.age})));
+  save('roster', a.map(p => ({id: p.id, n: p.displayName, no: p.jersey, pos: p.position?.abbreviation, c: p.citizenship, dob: (p.dateOfBirth || '').slice(0, 10), age: p.age})));
 }
 async function loadAcademy(){
   const doc = new DOMParser().parseFromString((await get(WIKI)).parse.text, 'text/html');
@@ -95,13 +95,58 @@ async function loadAcademy(){
 }
 async function loadInjuries(){ const j = await get('data/injuries.json'); if(!Array.isArray(j.players)) throw Error('sai dữ liệu'); save('inj', j); }
 
+/* ---------- đội hình ra sân ---------- */
+const nextMatch = () => (data('mu') || []).find(m => m.st !== 'post' && !off(m) && new Date(m.d) > Date.now() - 6 * 36e5);
+const RECENT = 6;
+const recent = () => (data('mu') || []).filter(m => m.st === 'post' && !off(m)).slice(-RECENT).reverse();
+function lineup(t){ const pl = (t.roster || []).map(p => ({id: p.athlete.id, n: p.athlete.displayName, s: p.athlete.lastName || p.athlete.displayName, no: p.jersey, pos: p.position?.abbreviation || '', fp: +p.formationPlace || 0, st: !!p.starter}));
+  return {id: t.team.id, n: t.team.shortDisplayName || t.team.displayName, f: t.formation || '', xi: pl.filter(p => p.st), sub: pl.filter(p => !p.st)}; }
+async function fetchLineup(m){ return ((await get(SOC + m.l + '/summary?event=' + m.id)).rosters || []).map(lineup).filter(t => t.xi.length === 11); }
+async function loadLineups(){
+  // Trận đã đá không đổi nữa nên mỗi trận chỉ tải một lần.
+  const past = recent(), keep = new Set(past.map(m => 'xi:' + m.id));
+  const res = await Promise.allSettled(past.filter(m => !data('xi:' + m.id)).map(async m => { const mu = (await fetchLineup(m)).find(t => t.id === MU); if(mu) save('xi:' + m.id, {id: mu.id, n: mu.n, f: mu.f, xi: mu.xi}); }));
+  try{ Object.keys(localStorage).forEach(k => { if(k.startsWith('mu:xi:') && !keep.has(k.slice(3))) localStorage.removeItem(k); }); }catch{}
+  await loadOfficial();
+  const bad = res.find(x => x.status === 'rejected'); if(bad) throw bad.reason;
+}
+let officialAt = 0;
+async function loadOfficial(){ const m = nextMatch(); if(!m || new Date(m.d) - Date.now() > 100 * 6e4) return;
+  officialAt = Date.now(); const t = await fetchLineup(m); if(t.length) save('official', {id: m.id, teams: t}); }
+const official = m => { const o = data('official'); return o && o.id === m.id ? o.teams : null; };
+
+const line = pos => /^G/.test(pos) ? 0 : /^(CD|LB|RB|LWB|RWB)/.test(pos) ? 1 : /^(AM|F|CF|LF|RF|LW|RW|S$|ST)/.test(pos) ? 3 : 2;
+// Dự kiến: trận gần tính nặng hơn, bỏ người nghỉ, giảm điểm người chưa chắc đá, rồi tìm cách xếp 11 người có tổng điểm cao nhất.
+function predict(games, injury = injuryOf, squad = data('roster'), decay = .65){
+  games = games.filter(g => g?.f && g.xi.length === 11); if(games.length < 3) return null;
+  const w = games.map((_, i) => decay ** i), forms = {}; games.forEach((g, i) => forms[g.f] = (forms[g.f] || 0) + w[i]);
+  const f = Object.keys(forms).sort((a, b) => forms[b] - forms[a])[0], base = games.find(g => g.f === f);
+  const slots = base.xi.map(p => ({fp: p.fp, pos: p.pos})), ids = squad?.some(p => p.id) ? new Set(squad.map(p => p.id)) : null, map = {};
+  games.forEach((g, i) => g.xi.forEach(p => { const x = map[p.id] ??= {...p, at: {}, ln: {}, tot: 0}; x.tot += w[i]; const l = line(p.pos); x.ln[l] = (x.ln[l] || 0) + w[i]; if(g.f === f) x.at[p.fp] = (x.at[p.fp] || 0) + w[i]; }));
+  const pool = [], out = [];
+  for(const x of Object.values(map)){ const q = injury(x); if((ids && !ids.has(x.id)) || (q && q.status !== 'd')){ if(!ids || ids.has(x.id)) out.push({...x, q}); continue; }
+    const k = !q ? 1 : q.chance == null ? .6 : [[75, .9], [50, .5]].find(c => q.chance >= c[0])?.[1] ?? .15;
+    pool.push({...x, q, sc: slots.map(s => { const l = line(s.pos); if((l === 0) !== !!x.ln[0]) return -99; return k * ((x.at[s.fp] || 0) + .5 * (x.ln[l] || 0) + .1 * x.tot); })}); }
+  const N = 1 << slots.length; let best = new Float64Array(N).fill(-Infinity); best[0] = 0; const pick = [];
+  pool.forEach((p, i) => { const nx = best.slice(), pk = new Int8Array(N).fill(-1); for(let b = 0; b < N; b++) if(best[b] > -Infinity) for(let j = 0; j < slots.length; j++) if(!(b >> j & 1) && best[b] + p.sc[j] > nx[b | 1 << j]){ nx[b | 1 << j] = best[b] + p.sc[j]; pk[b | 1 << j] = j; } best = nx; pick[i] = pk; });
+  if(!(best[N - 1] > 0)) return null;
+  const xi = []; for(let i = pool.length - 1, b = N - 1; i >= 0; i--){ const j = pick[i][b]; if(j >= 0){ xi.push({...pool[i], ...slots[j]}); b ^= 1 << j; } }
+  return {id: MU, n: 'Man Utd', f, xi, out, games: games.length};
+}
+function rows(t){ // Chia 10 cầu thủ theo sơ đồ, ví dụ 4-2-3-1, từ hàng thủ lên hàng công.
+  const depth = p => /^CD/.test(p) ? 1 : /^(LB|RB|LWB|RWB)/.test(p) ? 1.2 : /^(SW|DM)/.test(p) ? 2 : /^AM/.test(p) ? 4 : /^(CF-|LF|RF|LW|RW)/.test(p) ? 4.5 : /^(F|CF|S)/.test(p) ? 5 : 3;
+  const side = p => /^(LB|LWB|LM|LW|LF)/.test(p) ? -2 : /-L$/.test(p) ? -1 : /^(RB|RWB|RM|RW|RF)/.test(p) ? 2 : /-R$/.test(p) ? 1 : 0;
+  const o = t.xi.filter(p => line(p.pos)).sort((a, b) => depth(a.pos) - depth(b.pos)), n = t.f.split('-').map(Number), out = [t.xi.filter(p => !line(p.pos))]; let i = 0;
+  for(const c of n.reduce((a, b) => a + b, 0) === o.length ? n : [o.length]){ out.push(o.slice(i, i + c).sort((a, b) => side(a.pos) - side(b.pos))); i += c; } return out.reverse(); }
+
 /* ---------- cập nhật ---------- */
-const state = {tab: 'mu', sub: {mu: 'next', squad: 'inj', 'eng.1': 'fix', 'uefa.champions': 'fix', 'uefa.europa': 'fix'}, month: {}, comp: 'all'};
+const state = {tab: 'mu', sub: {mu: 'next', squad: 'inj', 'eng.1': 'fix', 'uefa.champions': 'fix', 'uefa.europa': 'fix'}, month: {}, comp: 'all', side: MU};
 const month = l => state.month[l] || 'next';
 let busy = false;
 async function refresh(all){
   if(busy) return; busy = true; $('refresh').classList.add('busy'); $('refresh').disabled = true; stamp();
-  const jobs = [['lịch MU', loadMU], ['chấn thương', loadInjuries], ['đội hình', loadRoster]];
+  const mu = loadMU();
+  const jobs = [['lịch MU', () => mu], ['đội hình ra sân', () => mu.catch(() => {}).then(loadLineups)], ['chấn thương', loadInjuries], ['đội hình', loadRoster]];
   for(const l of ['eng.1','uefa.champions','uefa.europa']) jobs.push(['BXH ' + COMP[l], () => loadTable(l)], ['lịch ' + COMP[l], () => loadLeague(l, month(l))]);
   if(all || !load('academy') || Date.now() - load('academy').t > 864e5) jobs.push(['đội trẻ', loadAcademy]);
   const res = await Promise.allSettled(jobs.map(([, f]) => f().then(render)));
@@ -120,6 +165,8 @@ const maybeLive = m => { const t = Date.now() - new Date(m.d); return m.st !== '
 let polling = false;
 async function pollLive(){
   if(polling || busy || document.hidden) return;
+  // Gần giờ đá mà chưa có đội hình chính thức thì hỏi lại ESPN mỗi phút.
+  const nx = nextMatch(); if(nx && !official(nx) && Date.now() - officialAt > 55e3) loadOfficial().then(() => official(nx) && render()).catch(() => {});
   const stores = ['mu', ...LEAGUES.flatMap(l => monthKeys('next').map(k => 'm:' + l + ':' + k))];
   const want = new Set(stores.flatMap(k => (data(k) || []).filter(maybeLive).map(m => m.l + '|' + espnDay(m.d))));
   if(!want.size) return;
@@ -164,12 +211,22 @@ function countdown(m){ if(m.st === 'in') return status(m); if(!m.tv) return ''; 
 function hero(m){ const t = x => `<div>${img(x.id)}${esc(x.n)}</div>`;
   return `<section class="hero"><p>${esc([comp(m.l), round(m.r)].filter(Boolean).join(', '))}</p><div class="teams">${t(m.h)}<span class="num">${played(m) ? esc(m.h.s) + '–' + esc(m.a.s) : m.tv ? hm(m.d) : '–'}</span>${t(m.a)}</div><p>${day(m.d)}${m.v ? ', ' + esc(m.v) : ''}</p><p class="count" id="count">${esc(countdown(m))}</p></section>`; }
 
+const pin = p => `<li class="${p.q ? 'doubt' : ''}"><span class="num">${esc(p.no || '')}</span><b>${esc(p.s)}</b></li>`;
+const pitch = t => `<div class="pitch ${t.id === MU ? '' : 'opp'}" role="group" aria-label="Sơ đồ ${esc(t.n)} ${esc(t.f)}">${rows(t).map(l => `<ul>${l.map(pin).join('')}</ul>`).join('')}</div>`;
+function viewLineup(m){
+  const of = official(m);
+  if(of){ const t = of.find(x => x.id === state.side) || of[0];
+    return `<section><h2>Đội hình chính thức <small>${esc(t.f)}</small></h2>${of.length > 1 ? `<div class="chips flush">${[m.h, m.a].map(x => of.find(y => y.id === x.id)).filter(Boolean).map(x => `<button type="button" data-side="${esc(x.id)}" aria-pressed="${x.id === t.id}">${esc((x.id === m.h.id ? m.h : m.a).n)}</button>`).join('')}</div>` : ''}${pitch(t)}${t.sub.length ? `<p class="note"><b>Dự bị:</b> ${t.sub.map(p => esc(p.s)).join(', ')}</p>` : ''}</section>`; }
+  const t = predict(recent().map(g => data('xi:' + g.id))); if(!t) return '';
+  const doubt = t.xi.filter(p => p.q), out = (data('roster') || []).filter(p => { const q = injuryOf(p); return q && q.status !== 'd'; });
+  return `<section><h2>Đội hình dự kiến <small>${esc(t.f)}</small></h2>${pitch(t)}<p class="note">${doubt.length ? `<b>Chưa chắc ra sân (viền vàng):</b> ${doubt.map(p => esc(p.s) + (p.q.chance != null ? ' ' + p.q.chance + '%' : '')).join(', ')}.<br>` : ''}${out.length ? `<b>Vắng mặt:</b> ${out.map(p => esc(p.n)).join(', ')}.<br>` : ''}App tự tính từ ${t.games} trận gần nhất và tin chấn thương, không phải tin từ CLB. Đội hình chính thức thường có khoảng 1 tiếng trước giờ đá.</p></section>`;
+}
 function viewMU(){
   const all = data('mu') || [], sub = state.sub.mu; if(sub === 'table') return viewMUTable(all);
   const up = all.filter(m => m.st !== 'post' && new Date(m.d) > Date.now() - 6 * 36e5), base = sub === 'next' ? up : all.filter(m => m.st === 'post').reverse();
   const slugs = [...new Set(all.map(m => m.l))]; if(state.comp !== 'all' && !slugs.includes(state.comp)) state.comp = 'all';
   let list = base.filter(m => state.comp === 'all' || m.l === state.comp), html = chips('comp', state.comp, [['all','Tất cả'], ...slugs.map(s => [s, SHORT[s] || comp(s)])]);
-  if(sub === 'next' && list.length){ html += hero(list[0]); list = list.slice(1); if(!list.length) return html; }
+  if(sub === 'next' && list.length){ html += hero(list[0]); if(list[0].id === nextMatch()?.id) html += viewLineup(list[0]); list = list.slice(1); if(!list.length) return html; }
   return html + (list.length ? byDay(list, {comp: true}) : empty(sub === 'next' ? 'Chưa có trận nào được xếp lịch ở giải này.' : 'Chưa có kết quả ở giải này.', 'mu'));
 }
 const ZONE = {'Champions League':'Dự Cúp C1','Europa League':'Dự Cúp C2','Conference League':'Dự Cúp C3','Relegation':'Xuống hạng','Eliminated':'Bị loại','Qualifies for round of 16':'Vào thẳng vòng 1/8','Knockout phase playoffs - seeded':'Đá play-off (hạt giống)','Knockout phase playoffs - unseeded':'Đá play-off (không hạt giống)'};
@@ -242,7 +299,7 @@ function render(){
 document.addEventListener('click', async e => {
   const b = e.target.closest('button'); if(!b) return; const d = b.dataset;
   if(b.id === 'refresh') return refresh(true);
-  if(d.tab) state.tab = d.tab; else if(d.sub) state.sub[state.tab] = d.sub; else if(d.comp) state.comp = d.comp;
+  if(d.tab) state.tab = d.tab; else if(d.sub) state.sub[state.tab] = d.sub; else if(d.comp) state.comp = d.comp; else if(d.side){ state.side = d.side; return render(); }
   else if(d.go){ state.tab = d.go; state.sub[d.go] = 'table'; }
   else if(d.month){ const l = state.tab; state.month[l] = d.month; render(); scrollTo(0, 0);
     try{ await loadLeague(l, d.month); $('error').hidden = true; }catch{ $('error').hidden = false; $('error').textContent = 'Chưa tải được lịch tháng này. Bấm Cập nhật để thử lại.'; } return render(); }
