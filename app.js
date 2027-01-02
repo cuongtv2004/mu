@@ -361,7 +361,7 @@ addEventListener('popstate', () => { if($('detail').open) $('detail').close(); }
 $('detail').addEventListener('close', () => { if($('detail').open) return; /* đã mở lại trước khi sự kiện này tới */ openId = null; if(history.state?.detail) history.back(); });
 
 /* ----- nhạc ----- */
-function drawMusic(){ const p = Music.playing(); $('sound').classList.toggle('on', p); $('sound').setAttribute('aria-label', p ? 'Tắt nhạc' : 'Bật nhạc'); }
+function drawMusic(){ const p = Music.playing(); $('sound').classList.toggle('on', !quiet); /* sáng cả khi đang chờ lần chạm đầu */ $('sound').setAttribute('aria-label', p ? 'Tắt nhạc' : 'Bật nhạc'); }
 Music.listen(drawMusic);
 // Thử phát ngay khi mở. Nếu trình duyệt chặn tiếng thì phát ở lần chạm đầu tiên.
 let quiet = false; // người dùng đã tự tắt trong lần mở này
