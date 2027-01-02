@@ -362,15 +362,13 @@ $('detail').addEventListener('close', () => { if($('detail').open) return; /* đ
 
 /* ----- nhạc ----- */
 function drawMusic(){ const p = Music.playing(); $('sound').classList.toggle('on', p); $('sound').setAttribute('aria-label', p ? 'Tắt nhạc' : 'Cài đặt nhạc');
-  $('music-play').textContent = p ? 'Dừng nhạc' : 'Phát nhạc'; $('music-on').checked = Music.on(); $('music-name').textContent = Music.song() ? 'Đang dùng: ' + Music.song() : 'Đang dùng: giai điệu có sẵn trong app (không lời)'; $('music-clear').hidden = !Music.song(); }
+  $('music-play').textContent = p ? 'Dừng nhạc' : 'Phát nhạc'; $('music-on').checked = Music.on(); }
 Music.listen(drawMusic);
 // Thử phát ngay khi mở. Nếu trình duyệt chặn tiếng thì phát ở lần chạm đầu tiên.
 let quiet = false; // người dùng đã tự tắt trong lần mở này
 const autoplay = () => { if(Music.on() && !quiet && !Music.playing() && !document.hidden) Music.play(); };
-Music.ready.then(() => { drawMusic(); autoplay(); });
+drawMusic(); autoplay();
 $('music-on').addEventListener('change', e => { Music.setOn(e.target.checked); quiet = !e.target.checked; if(quiet) Music.stop(); else Music.play(); });
-$('music-file').addEventListener('change', async e => { const f = e.target.files[0]; e.target.value = ''; if(!f) return; $('music-msg').textContent = '';
-  try{ await Music.setFile(f); if(!await Music.play()) $('music-msg').textContent = 'Máy không phát được file này. Hãy thử file mp3 khác.'; }catch{ $('music-msg').textContent = 'Không lưu được file. Có thể máy hết chỗ trống hoặc đang ở chế độ ẩn danh.'; } drawMusic(); });
 addEventListener('click', e => { if(!e.target.closest('#sound,#music')) autoplay(); }, true);
 document.addEventListener('visibilitychange', () => document.hidden ? Music.sleep() : Music.wake());
 
@@ -389,7 +387,6 @@ document.addEventListener('click', async e => {
   if(d.close) return $(d.close).close();
   if(b.id === 'sound') return Music.playing() ? (quiet = true, Music.stop()) : (drawMusic(), $('music').showModal());
   if(b.id === 'music-play'){ quiet = Music.playing(); return quiet ? Music.stop() : void Music.play(); }
-  if(b.id === 'music-clear') return void Music.clearFile().catch(() => {}).then(drawMusic);
   if(d.tab) state.tab = d.tab; else if(d.sub) state.sub[state.tab] = d.sub; else if(d.comp) state.comp = d.comp; else if(d.side){ state.side = d.side; return render(); }
   else if(d.go){ state.tab = d.go; state.sub[d.go] = 'table'; }
   else if(d.month){ const l = state.tab; state.month[l] = d.month; render(); scrollTo(0, 0);

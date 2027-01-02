@@ -1,6 +1,6 @@
 'use strict';
 /* Nhạc khi mở app. Giai điệu là bài dân ca Mỹ thế kỷ 19 ("John Brown's Body"), đã hết bản quyền,
-   do app tự chơi bằng Web Audio. Người dùng có thể chọn file mp3 riêng; file chỉ nằm trên máy họ. */
+   do app tự chơi bằng Web Audio. */
 const Music = (() => {
   const KEY = 'mu:music', BPM = 132;
   // [nốt MIDI, số phách]
@@ -21,14 +21,7 @@ const Music = (() => {
     const end = t; t = t0; for(const [n, b] of CHORDS){ for(let i = 0; i < b; i++){ const at = t + i * beat; if(i % 2 === 0) tone(i % 4 === 2 && b === 4 ? n - 5 : n, at, beat * .8, 'triangle', .3, 900); else for(const k of n === 50 ? [12, 15, 19] : [12, 16, 19]) tone(n + k, at, beat * .35, 'triangle', .07, 1800); } t += b * beat; }
     return end - t0;
   }
-  const db = () => new Promise((ok, no) => { const r = indexedDB.open('lich-mu', 1); r.onupgradeneeded = () => r.result.createObjectStore('kv'); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
-  async function kv(mode, f){ const d = await db(); try{ return await new Promise((ok, no) => { const tx = d.transaction('kv', mode), r = f(tx.objectStore('kv')); tx.oncomplete = () => ok(r.result); tx.onerror = tx.onabort = () => no(tx.error); }); } finally{ d.close(); } }
-  let song = null; // {name, url}
-  const use = (name, blob) => { if(song) URL.revokeObjectURL(song.url); song = blob ? {name, url: URL.createObjectURL(blob)} : null; };
-  // Lưu dạng ArrayBuffer vì một số bản Safari không giữ được Blob trong IndexedDB.
-  const ready = kv('readonly', s => s.get('song')).then(x => { if(x) use(x.name, new Blob([x.buf], {type: x.type})); }).catch(() => {});
-  async function setFile(file){ stop(); const buf = await file.arrayBuffer(); await kv('readwrite', s => s.put({name: file.name, type: file.type, buf}, 'song')); use(file.name, new Blob([buf], {type: file.type})); }
-  async function clearFile(){ stop(); await kv('readwrite', s => s.delete('song')); use(null, null); }
+  try{ indexedDB.deleteDatabase('lich-mu'); }catch{} // dọn file mp3 mà bản trước từng lưu trên máy
 
   // Dựng sẵn một vòng nhạc rồi cho lặp, để chỗ nối không bị hụt nhịp.
   const LOOP = 32 * 60 / BPM; let tape = null;
@@ -37,13 +30,9 @@ const Music = (() => {
   let wanted = false, asleep = false, turn = 0; // wanted: người dùng đang muốn nghe, kể cả khi app tạm ẩn
   function halt(){ turn++; const f = stopNow; stopNow = null; if(f) f(); onchange(); }
   function stop(){ wanted = false; halt(); }
-  // Trả về false nếu trình duyệt chặn tiếng (chưa có lần chạm nào) hoặc file không phát được.
+  // Trả về false nếu trình duyệt chặn tiếng (chưa có lần chạm nào).
   async function play(){
     halt(); const me = turn; wanted = true;
-    if(song){ const a = new Audio(song.url); a.loop = true;
-      try{ await a.play(); }catch{ return false; }
-      if(me !== turn){ a.pause(); return false; }
-      stopNow = () => a.pause(); onchange(); return true; }
     const AC = window.AudioContext || window.webkitAudioContext; if(!AC) return false;
     ctx ??= new AC(); const woke = ctx.resume().catch(() => {});
     const buf = await render(); await Promise.race([woke, new Promise(r => setTimeout(r, 400))]);
@@ -54,5 +43,5 @@ const Music = (() => {
   // App bị ẩn thì im, mở lại thì phát tiếp nếu lúc đó đang phát.
   function sleep(){ if(stopNow){ asleep = true; halt(); } }
   function wake(){ if(asleep && wanted){ asleep = false; return play(); } asleep = false; }
-  return {on, setOn, play, stop, sleep, wake, render, wanted: () => wanted, setFile, clearFile, ready, schedule, playing: () => !!stopNow, song: () => song?.name || null, listen: f => onchange = f};
+  return {on, setOn, play, stop, sleep, wake, render, wanted: () => wanted, schedule, playing: () => !!stopNow, listen: f => onchange = f};
 })();
