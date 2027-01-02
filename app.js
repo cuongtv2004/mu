@@ -361,15 +361,13 @@ addEventListener('popstate', () => { if($('detail').open) $('detail').close(); }
 $('detail').addEventListener('close', () => { if($('detail').open) return; /* đã mở lại trước khi sự kiện này tới */ openId = null; if(history.state?.detail) history.back(); });
 
 /* ----- nhạc ----- */
-function drawMusic(){ const p = Music.playing(); $('sound').classList.toggle('on', p); $('sound').setAttribute('aria-label', p ? 'Tắt nhạc' : 'Cài đặt nhạc');
-  $('music-play').textContent = p ? 'Dừng nhạc' : 'Phát nhạc'; $('music-on').checked = Music.on(); }
+function drawMusic(){ const p = Music.playing(); $('sound').classList.toggle('on', p); $('sound').setAttribute('aria-label', p ? 'Tắt nhạc' : 'Bật nhạc'); }
 Music.listen(drawMusic);
 // Thử phát ngay khi mở. Nếu trình duyệt chặn tiếng thì phát ở lần chạm đầu tiên.
 let quiet = false; // người dùng đã tự tắt trong lần mở này
-const autoplay = () => { if(Music.on() && !quiet && !Music.playing() && !document.hidden) Music.play(); };
+const autoplay = () => { if(!quiet && !Music.playing() && !document.hidden) Music.play(); };
 drawMusic(); autoplay();
-$('music-on').addEventListener('change', e => { Music.setOn(e.target.checked); quiet = !e.target.checked; if(quiet) Music.stop(); else Music.play(); });
-addEventListener('click', e => { if(!e.target.closest('#sound,#music')) autoplay(); }, true);
+addEventListener('click', e => { if(!e.target.closest('#sound')) autoplay(); }, true);
 document.addEventListener('visibilitychange', () => document.hidden ? Music.sleep() : Music.wake());
 
 function render(){
@@ -385,8 +383,7 @@ document.addEventListener('click', async e => {
   if(b.id === 'refresh') return refresh(true);
   if(d.open) return openDetail(d.open);
   if(d.close) return $(d.close).close();
-  if(b.id === 'sound') return Music.playing() ? (quiet = true, Music.stop()) : (drawMusic(), $('music').showModal());
-  if(b.id === 'music-play'){ quiet = Music.playing(); return quiet ? Music.stop() : void Music.play(); }
+  if(b.id === 'sound'){ quiet = Music.playing(); return quiet ? Music.stop() : void Music.play(); }
   if(d.tab) state.tab = d.tab; else if(d.sub) state.sub[state.tab] = d.sub; else if(d.comp) state.comp = d.comp; else if(d.side){ state.side = d.side; return render(); }
   else if(d.go){ state.tab = d.go; state.sub[d.go] = 'table'; }
   else if(d.month){ const l = state.tab; state.month[l] = d.month; render(); scrollTo(0, 0);

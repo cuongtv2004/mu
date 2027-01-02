@@ -2,14 +2,12 @@
 /* Nhạc khi mở app. Giai điệu là bài dân ca Mỹ thế kỷ 19 ("John Brown's Body"), đã hết bản quyền,
    do app tự chơi bằng Web Audio. */
 const Music = (() => {
-  const KEY = 'mu:music', BPM = 132;
+  const BPM = 132;
   // [nốt MIDI, số phách]
   const TUNE = [[67,1.5],[65,.5],[64,1.5],[67,.5],[72,1.5],[74,.5],[76,1],[72,1], [69,1.5],[71,.5],[72,1.5],[71,.5],[72,1.5],[69,.5],[67,1],[64,1],
     [67,1.5],[65,.5],[64,1.5],[67,.5],[72,1.5],[74,.5],[76,1],[72,.5],[72,.5], [74,1.5],[74,.5],[72,1],[71,1],[72,3]];
   const CHORDS = [[48,4],[48,4],[53,4],[48,4],[48,4],[48,4],[50,2],[43,2],[48,3]];
   let ctx = null, stopNow = null, onchange = () => {};
-  const on = () => { try{ return localStorage.getItem(KEY) !== 'off'; }catch{ return true; } };
-  const setOn = v => { try{ localStorage.setItem(KEY, v ? 'on' : 'off'); }catch{} };
 
   function schedule(ac, out, t0){
     const beat = 60 / BPM, hz = n => 440 * 2 ** ((n - 69) / 12);
@@ -21,6 +19,7 @@ const Music = (() => {
     const end = t; t = t0; for(const [n, b] of CHORDS){ for(let i = 0; i < b; i++){ const at = t + i * beat; if(i % 2 === 0) tone(i % 4 === 2 && b === 4 ? n - 5 : n, at, beat * .8, 'triangle', .3, 900); else for(const k of n === 50 ? [12, 15, 19] : [12, 16, 19]) tone(n + k, at, beat * .35, 'triangle', .07, 1800); } t += b * beat; }
     return end - t0;
   }
+  try{ localStorage.removeItem('mu:music'); }catch{} // bỏ lựa chọn tắt nhạc của bản trước
   try{ indexedDB.deleteDatabase('lich-mu'); }catch{} // dọn file mp3 mà bản trước từng lưu trên máy
 
   // Dựng sẵn một vòng nhạc rồi cho lặp, để chỗ nối không bị hụt nhịp.
@@ -43,5 +42,5 @@ const Music = (() => {
   // App bị ẩn thì im, mở lại thì phát tiếp nếu lúc đó đang phát.
   function sleep(){ if(stopNow){ asleep = true; halt(); } }
   function wake(){ if(asleep && wanted){ asleep = false; return play(); } asleep = false; }
-  return {on, setOn, play, stop, sleep, wake, render, wanted: () => wanted, schedule, playing: () => !!stopNow, listen: f => onchange = f};
+  return {play, stop, sleep, wake, render, wanted: () => wanted, schedule, playing: () => !!stopNow, listen: f => onchange = f};
 })();
