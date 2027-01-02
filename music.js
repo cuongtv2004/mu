@@ -30,18 +30,29 @@ const Music = (() => {
   async function setFile(file){ stop(); const buf = await file.arrayBuffer(); await kv('readwrite', s => s.put({name: file.name, type: file.type, buf}, 'song')); use(file.name, new Blob([buf], {type: file.type})); }
   async function clearFile(){ stop(); await kv('readwrite', s => s.delete('song')); use(null, null); }
 
-  function stop(){ const f = stopNow; stopNow = null; if(f){ f(); onchange(); } }
-  // Phải gọi trực tiếp trong lúc người dùng chạm, nếu không trình duyệt sẽ chặn tiếng.
+  // Dựng sẵn một vòng nhạc rồi cho lặp, để chỗ nối không bị hụt nhịp.
+  const LOOP = 32 * 60 / BPM; let tape = null;
+  const render = () => tape ??= (async () => { const OC = window.OfflineAudioContext || window.webkitOfflineAudioContext, oc = new OC(1, Math.round(LOOP * 44100), 44100); schedule(oc, oc.destination, 0); return oc.startRendering(); })();
+
+  let wanted = false, asleep = false, turn = 0; // wanted: người dùng đang muốn nghe, kể cả khi app tạm ẩn
+  function halt(){ turn++; const f = stopNow; stopNow = null; if(f) f(); onchange(); }
+  function stop(){ wanted = false; halt(); }
+  // Trả về false nếu trình duyệt chặn tiếng (chưa có lần chạm nào) hoặc file không phát được.
   async function play(){
-    stop();
-    if(song){ const a = new Audio(song.url); const me = () => a.pause(); stopNow = me; a.onended = () => stopNow === me && stop();
-      try{ await a.play(); onchange(); return true; }catch{ if(stopNow === me) stopNow = null; onchange(); return false; } }
+    halt(); const me = turn; wanted = true;
+    if(song){ const a = new Audio(song.url); a.loop = true;
+      try{ await a.play(); }catch{ return false; }
+      if(me !== turn){ a.pause(); return false; }
+      stopNow = () => a.pause(); onchange(); return true; }
     const AC = window.AudioContext || window.webkitAudioContext; if(!AC) return false;
-    ctx ??= new AC(); ctx.resume().catch(() => {});
-    await new Promise(r => setTimeout(r, 60)); if(ctx.state !== 'running') return false;
-    const g = ctx.createGain(); g.gain.value = .8; g.connect(ctx.destination);
-    const len = schedule(ctx, g, ctx.currentTime + .05), id = setTimeout(() => stop(), len * 1000 + 200);
-    stopNow = () => { clearTimeout(id); g.gain.setTargetAtTime(0, ctx.currentTime, .03); setTimeout(() => g.disconnect(), 200); }; onchange(); return true;
+    ctx ??= new AC(); const woke = ctx.resume().catch(() => {});
+    const buf = await render(); await Promise.race([woke, new Promise(r => setTimeout(r, 400))]);
+    if(me !== turn || ctx.state !== 'running') return false;
+    const g = ctx.createGain(), n = ctx.createBufferSource(); g.gain.value = .8; n.buffer = buf; n.loop = true; n.connect(g).connect(ctx.destination); n.start();
+    stopNow = () => { g.gain.setTargetAtTime(0, ctx.currentTime, .03); n.stop(ctx.currentTime + .2); }; onchange(); return true;
   }
-  return {on, setOn, play, stop, setFile, clearFile, ready, schedule, playing: () => !!stopNow, song: () => song?.name || null, listen: f => onchange = f};
+  // App bị ẩn thì im, mở lại thì phát tiếp nếu lúc đó đang phát.
+  function sleep(){ if(stopNow){ asleep = true; halt(); } }
+  function wake(){ if(asleep && wanted){ asleep = false; return play(); } asleep = false; }
+  return {on, setOn, play, stop, sleep, wake, render, wanted: () => wanted, setFile, clearFile, ready, schedule, playing: () => !!stopNow, song: () => song?.name || null, listen: f => onchange = f};
 })();
