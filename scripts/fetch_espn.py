@@ -18,6 +18,8 @@ KEEP = set("""events id date timeValid league slug seasonType season name compet
 competitors homeAway team shortDisplayName displayName score displayValue shootoutScore winner venue fullName children
 standings entries stats value note description color athletes jersey position abbreviation citizenship dateOfBirth age
 rosters roster athlete lastName formationPlace starter formation""".split())
+# Thêm cho tóm tắt trận; không dùng chung vì "statistics" của đội hình rất nặng.
+SUMMARY = (KEEP - {"stats"}) | {"boxscore", "teams", "statistics", "keyEvents", "clock", "participants"}
 
 
 def fetch(url):
@@ -27,10 +29,10 @@ def fetch(url):
     return json.loads(gzip.decompress(b) if b[:2] == b"\x1f\x8b" else b)
 
 
-def slim(x):
+def slim(x, keep=KEEP):
     if isinstance(x, dict):
-        return {k: slim(v) for k, v in x.items() if k in KEEP}
-    return [slim(v) for v in x] if isinstance(x, list) else x
+        return {k: slim(v, keep) for k, v in x.items() if k in keep}
+    return [slim(v, keep) for v in x] if isinstance(x, list) else x
 
 
 def name(path):  # phải khớp với hàm snapshot() trong app.js
@@ -40,7 +42,7 @@ def name(path):  # phải khớp với hàm snapshot() trong app.js
 
 def save(path):
     try:
-        d, ok = slim(fetch(API + path)), True
+        d, ok = slim(fetch(API + path), SUMMARY if "/summary?" in path else KEEP), True
     except Exception as e:
         print("lỗi", path, e)
         if not LIVE:
@@ -72,7 +74,7 @@ with ThreadPoolExecutor(6) as ex:
             if "friendly" not in slug and slug != "all":
                 seen.setdefault(e["id"], (e["date"], slug, e["competitions"][0].get("status", {}).get("type", {}).get("state")))
     games = sorted((d, s, i, st) for i, (d, s, st) in seen.items())
-    want = [g for g in games if g[3] == "post"][-7:] + [g for g in games if g[3] != "post"][:2]
+    want = [g for g in games if g[3] == "post"][-10:] + [g for g in games if g[3] != "post"][:2]
     xi = list(ex.map(save, [SOC + f"{s}/summary?event={i}" for _, s, i, _ in want]))
 fresh = sum(ok for _, ok in [*got.values(), *xi])
 total = len(got) + len(xi)

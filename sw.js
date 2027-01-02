@@ -1,5 +1,5 @@
 // Giữ vỏ app và logo để mở được khi mất mạng. Dữ liệu trận đấu do app.js tự lưu.
-const C = 'lich-mu-v1', SHELL = ['./','index.html','style.css','app.js','manifest.webmanifest','icons/192.png'];
+const C = 'lich-mu-v2', SHELL = ['./','index.html','style.css','music.js','app.js','manifest.webmanifest','icons/192.png'];
 self.addEventListener('install', e => e.waitUntil(caches.open(C).then(c => c.addAll(SHELL)).then(() => self.skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(k => Promise.all(k.filter(x => x.startsWith('lich-mu-') && x !== C).map(x => caches.delete(x)))).then(() => self.clients.claim())));
 const keep = (req, r) => { if(r.ok || r.type === 'opaque'){ const x = r.clone(); caches.open(C).then(c => c.put(req, x)); } return r; };

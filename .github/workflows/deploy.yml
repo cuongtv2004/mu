@@ -4,7 +4,7 @@ on:
     branches: [main]
   schedule:
     - cron: "17 0,12 * * *" # 7:17 và 19:17 giờ Việt Nam: chấn thương và dữ liệu ESPN
-    - cron: "4,19,34,49 * * * *" # mỗi 15 phút: chỉ dữ liệu ESPN dự phòng
+    - cron: "4,19,34,49 * * * *" # hẹn 15 phút, GitHub thường chạy thưa hơn nhiều
   workflow_dispatch:
 permissions:
   contents: write
@@ -32,7 +32,7 @@ jobs:
           git add data
           git diff --cached --quiet || (git commit -m "Cập nhật chấn thương" && git push)
       - name: Gom file của app
-        run: mkdir _site && cp -r index.html style.css app.js sw.js manifest.webmanifest icons data _site/
+        run: mkdir _site && cp -r index.html style.css music.js app.js sw.js manifest.webmanifest icons data _site/
       - name: Lưu sẵn dữ liệu ESPN
         run: python3 scripts/fetch_espn.py _site/data/espn https://cuongtv2004.github.io/mu
         continue-on-error: true

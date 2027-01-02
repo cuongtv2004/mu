@@ -18,13 +18,23 @@
 </head>
 <body>
 <header>
-  <div><h1 id="title">Manchester United</h1><p id="stamp" role="status"></p></div>
+  <div><h1 id="title">Man United</h1><p id="stamp" role="status"></p></div>
+  <button id="sound" type="button" aria-label="Cài đặt nhạc"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/></svg></button>
   <button id="refresh" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 6.3M20 4v7h-7"/></svg><span>Cập nhật</span></button>
 </header>
 <div id="error" role="alert" hidden></div>
 <div id="subnav"></div>
 <main id="main"></main>
 <nav id="tabs" aria-label="Mục chính"></nav>
+<dialog id="detail" aria-label="Tóm tắt trận đấu"><div class="bar-top"><b>Tóm tắt trận</b><button type="button" data-close="detail">Đóng</button></div><div id="detail-body"></div></dialog>
+<dialog id="music" aria-label="Nhạc"><div class="bar-top"><b>Nhạc khi mở app</b><button type="button" data-close="music">Đóng</button></div>
+  <div class="sheet"><label class="check"><input type="checkbox" id="music-on"> Phát ở lần chạm đầu tiên</label>
+  <p id="music-name" class="note"></p><p id="music-msg" class="note" role="alert"></p>
+  <button type="button" id="music-play" class="cta">Nghe thử</button>
+  <label class="cta alt">Chọn file nhạc trong máy<input type="file" id="music-file" accept="audio/*,.mp3,.m4a"></label>
+  <button type="button" id="music-clear" class="link" hidden>Bỏ file này, dùng lại giai điệu có sẵn</button>
+  <p class="note">File bạn chọn chỉ lưu trên máy này, không gửi đi đâu.</p></div></dialog>
+<script src="music.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

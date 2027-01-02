@@ -4,7 +4,7 @@ const WIKI = 'https://en.wikipedia.org/w/api.php?action=parse&page=Manchester_Un
 const COMP = {'eng.1':'Ngoại hạng Anh','uefa.champions':'Cúp C1','uefa.europa':'Cúp C2','uefa.europa.conf':'Cúp C3','eng.fa':'Cúp FA','eng.league_cup':'Cúp Liên đoàn (Carabao)','eng.charity':'Siêu cúp Anh','uefa.super_cup':'Siêu cúp châu Âu','fifa.cwc':'FIFA Club World Cup'};
 const SHORT = {'eng.league_cup':'Carabao'};
 const CUPS = ['eng.fa','eng.league_cup'];
-const TABS = [['mu','MU','Man United','Manchester United'],['squad','XI','Đội hình','Đội hình MU'],['eng.1','PL','Ngoại hạng','Ngoại hạng Anh'],['uefa.champions','C1','Champions','Cúp C1 – Champions League'],['uefa.europa','C2','Europa','Cúp C2 – Europa League']];
+const TABS = [['mu','MU','Man United','Man United'],['squad','XI','Đội hình','Đội hình MU'],['eng.1','PL','Ngoại hạng','Ngoại hạng Anh'],['uefa.champions','C1','Champions','Cúp C1'],['uefa.europa','C2','Europa','Cúp C2']];
 const SUBS = {mu:[['next','Sắp tới'],['past','Kết quả'],['table','Xếp hạng']],squad:[['inj','Chấn thương'],['first','Đội 1'],['u21','U21'],['u18','U18'],['loan','Cho mượn']],league:[['fix','Lịch đấu'],['table','Bảng xếp hạng']]};
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
@@ -160,6 +160,21 @@ function rows(t){ // Chia 10 cầu thủ theo sơ đồ, ví dụ 4-2-3-1, từ 
   const o = t.xi.filter(p => line(p.pos)).sort((a, b) => depth(a.pos) - depth(b.pos)), n = t.f.split('-').map(Number), out = [t.xi.filter(p => !line(p.pos))]; let i = 0;
   for(const c of n.reduce((a, b) => a + b, 0) === o.length ? n : [o.length]){ out.push(o.slice(i, i + c).sort((a, b) => side(a.pos) - side(b.pos))); i += c; } return out.reverse(); }
 
+/* ---------- tóm tắt trận đấu ---------- */
+function summary(j){
+  const stats = {}; (j.boxscore?.teams || []).forEach(t => { const x = stats[t.team.id] = {}; (t.statistics || []).forEach(s => x[s.name] = s.displayValue); });
+  const names = {}; (j.boxscore?.teams || []).forEach(t => names[t.team.id] = t.team.displayName);
+  const ev = (j.keyEvents || []).map(e => ({c: e.clock?.displayValue || '', k: e.type?.type || '', t: e.team?.id, p: (e.participants || []).map(p => p.athlete?.displayName || '')})).filter(e => kind(e.k));
+  return {stats, names, ev};
+}
+const kind = k => /^own-goal/.test(k) ? 'own' : /^penalty---scored/.test(k) ? 'pen' : /^penalty/.test(k) ? 'miss' : /^goal/.test(k) ? 'goal' : /red/.test(k) ? 'red' : /^yellow/.test(k) ? 'yellow' : /^substitution/.test(k) ? 'sub' : /^halftime$/.test(k) ? 'half' : '';
+async function loadSummary(m){
+  const s = summary(await get(SOC + m.l + '/summary?event=' + m.id));
+  if(!s.ev.length && !Object.values(s.stats).some(x => Object.keys(x).length)) throw Error('chưa có dữ liệu');
+  save('sum:' + m.id, {...s, done: m.st === 'post'});
+  try{ Object.keys(localStorage).filter(k => k.startsWith('mu:sum:')).map(k => [k, JSON.parse(localStorage.getItem(k)).t]).sort((a, b) => b[1] - a[1]).slice(20).forEach(([k]) => { localStorage.removeItem(k); delete mem[k.slice(3)]; }); }catch{}
+}
+
 /* ---------- cập nhật ---------- */
 const state = {tab: 'mu', sub: {mu: 'next', squad: 'inj', 'eng.1': 'fix', 'uefa.champions': 'fix', 'uefa.europa': 'fix'}, month: {}, comp: 'all', side: MU};
 const month = l => state.month[l] || 'next';
@@ -223,11 +238,13 @@ function round(r){ r = String(r).replace(/-/g, ' ').toLowerCase();
 const off = m => ({STATUS_POSTPONED:'Hoãn', STATUS_CANCELED:'Huỷ', STATUS_ABANDONED:'Bị dừng', STATUS_SUSPENDED:'Tạm dừng'})[m.sn];
 const played = m => m.st !== 'pre' && !off(m);
 function status(m){ if(off(m)) return off(m); if(m.st === 'in') return m.sn === 'STATUS_HALFTIME' ? 'Nghỉ giữa hiệp' : 'Đang đá ' + (m.sd || ''); if(m.st === 'post') return m.h.p != null && m.a.p != null ? 'Luân lưu' : /AET|EXTRA/.test(m.sn) ? 'Sau hiệp phụ' : 'Kết thúc'; return ''; }
+const openBtn = m => `<button type="button" class="open" data-open="${esc(m.id)}" aria-label="Xem trận ${esc(m.h.n)} gặp ${esc(m.a.n)}">${m.st === 'in' ? 'Diễn biến' : 'Tóm tắt'}</button>`;
 function row(m, o = {}){
   const team = x => `<div class="t ${x.id === MU ? 'mu' : ''} ${m.st === 'post' && (x === m.h ? m.a : m.h).w ? 'lose' : ''}">${img(x.id)}<span>${esc(x.n)}</span><b>${played(m) ? esc(x.s) + (x.p != null ? ` (${esc(x.p)})` : '') : ''}</b></div>`;
   const st = status(m), when = st ? `<span class="${m.st === 'in' ? 'live' : ''}">${esc(st)}</span>` : m.tv ? `<span class="num">${hm(m.d)}</span>` : 'Chưa chốt giờ';
   const meta = [o.comp && comp(m.l), round(m.r), o.comp && m.v].filter(Boolean).join(', ');
-  return `<div class="match"><div>${team(m.h)}${team(m.a)}</div><div class="when">${when}</div>${meta ? `<div class="meta">${esc(meta)}</div>` : ''}</div>`;
+  const more = played(m) ? openBtn(m) : '';
+  return `<div class="match"><div>${team(m.h)}${team(m.a)}</div><div class="when">${when}</div>${meta || more ? `<div class="meta"><span>${esc(meta)}</span>${more}</div>` : ''}</div>`;
 }
 function byDay(list, o){ const g = new Map(); list.forEach(m => { const k = new Date(m.d).toDateString(); g.has(k) ? g.get(k).push(m) : g.set(k, [m]); });
   return [...g.values()].map(v => `<section><h2>${day(v[0].d)}</h2><div class="box">${v.map(m => row(m, o)).join('')}</div></section>`).join(''); }
@@ -235,7 +252,7 @@ const empty = (s, k) => `<p class="empty">${busy && k && !load(k) ? 'Đang tải
 const chips = (act, cur, xs) => `<div class="chips">${xs.map(([v, t]) => `<button type="button" data-${act}="${esc(v)}" aria-pressed="${v === cur}">${esc(t)}</button>`).join('')}</div>`;
 function countdown(m){ if(m.st === 'in') return status(m); if(!m.tv) return ''; const s = Math.floor((new Date(m.d) - Date.now()) / 6e4); if(s <= 0) return 'Sắp bắt đầu'; const d = Math.floor(s / 1440), h = Math.floor(s % 1440 / 60); return 'Còn ' + (d ? d + ' ngày ' : '') + (h ? h + ' giờ ' : '') + (d ? '' : s % 60 + ' phút'); }
 function hero(m){ const t = x => `<div>${img(x.id)}${esc(x.n)}</div>`;
-  return `<section class="hero"><p>${esc([comp(m.l), round(m.r)].filter(Boolean).join(', '))}</p><div class="teams">${t(m.h)}<span class="num">${played(m) ? esc(m.h.s) + '–' + esc(m.a.s) : m.tv ? hm(m.d) : '–'}</span>${t(m.a)}</div><p>${day(m.d)}${m.v ? ', ' + esc(m.v) : ''}</p><p class="count" id="count">${esc(countdown(m))}</p></section>`; }
+  return `<section class="hero"><p>${esc([comp(m.l), round(m.r)].filter(Boolean).join(', '))}</p><div class="teams">${t(m.h)}<span class="num">${played(m) ? esc(m.h.s) + '–' + esc(m.a.s) : m.tv ? hm(m.d) : '–'}</span>${t(m.a)}</div><p>${day(m.d)}${m.v ? ', ' + esc(m.v) : ''}</p><p class="count" id="count">${esc(countdown(m))}</p>${m.st === 'in' ? openBtn(m) : ''}</section>`; }
 
 const pin = p => `<li class="${p.q ? 'doubt' : ''}"><span class="num">${esc(p.no || '')}</span><b>${esc(p.s)}</b></li>`;
 const pitch = t => `<div class="pitch ${t.id === MU ? '' : 'opp'}" role="group" aria-label="Sơ đồ ${esc(t.n)} ${esc(t.f)}">${rows(t).map(l => `<ul>${l.map(pin).join('')}</ul>`).join('')}</div>`;
@@ -314,17 +331,62 @@ function viewLeague(l){
   if(sel === 'next'){ const from = new Date(n.getFullYear(), n.getMonth(), n.getDate() - 1); list = list.filter(m => new Date(m.d) >= from).slice(0, 60); } else list = list.filter(m => ym(new Date(m.d)) === sel);
   return chips('month', sel, [['next','Sắp tới'], ...months]) + (list.length ? byDay(list) : empty(sel === 'next' ? 'Chưa có trận nào được xếp lịch.' : 'Không có trận nào trong tháng này.', 'm:' + l + ':' + monthKeys(sel)[1]));
 }
+/* ----- màn hình tóm tắt ----- */
+let openId = null, openErr = '';
+const findMatch = id => { for(const k of ['mu', ...Object.keys(mem).filter(k => k.startsWith('m:'))]){ const m = data(k)?.find(x => x.id === id); if(m) return m; } return null; };
+const STATS = [['possessionPct','Kiểm soát bóng','%'],['totalShots','Sút'],['shotsOnTarget','Sút trúng đích'],['wonCorners','Phạt góc'],['foulsCommitted','Phạm lỗi'],['offsides','Việt vị'],['yellowCards','Thẻ vàng'],['redCards','Thẻ đỏ'],['saves','Cứu thua'],['totalPasses','Đường chuyền']];
+const EV = {goal:'Bàn thắng',pen:'Bàn thắng (phạt đền)',own:'Phản lưới nhà',miss:'Hỏng phạt đền',yellow:'Thẻ vàng',red:'Thẻ đỏ',sub:'Thay người'};
+function highlightURL(m, s){ const n = x => s?.names?.[x.id] || x.n, d = new Date(m.d).toLocaleDateString('en-GB', {day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Europe/London'});
+  return 'https://www.youtube.com/results?search_query=' + encodeURIComponent(`${n(m.h)} vs ${n(m.a)} highlights ${d}`); }
+function event(e, m){ const k = kind(e.k); if(k === 'half') return '<li class="half">Nghỉ giữa hiệp</li>';
+  const [a, b] = e.p.map(esc), who = k === 'sub' ? `<b>Vào:</b> ${a || '?'}<small>Ra: ${b || '?'}</small>` : `<b>${a || 'Chưa rõ cầu thủ'}</b><small>${EV[k]}${k === 'goal' && b ? ', kiến tạo: ' + b : ''}</small>`;
+  return `<li><span class="num">${esc(e.c)}</span><i class="ic ${k}" aria-hidden="true"></i><div>${who}</div>${img(e.t === m.h.id || e.t === m.a.id ? e.t : '')}</li>`; }
+function viewDetail(m){
+  const s = data('sum:' + m.id), t = x => `<div>${img(x.id)}${esc(x.n)}</div>`, sh = s?.stats?.[m.h.id] || {}, sa = s?.stats?.[m.a.id] || {};
+  const bars = STATS.filter(([k]) => sh[k] != null && sa[k] != null).map(([k, n, u = '']) => { const a = +sh[k] || 0, b = +sa[k] || 0, p = a + b ? a / (a + b) * 100 : 50;
+    return `<div class="stat"><b>${esc(sh[k])}${u}</b><span>${n}</span><b>${esc(sa[k])}${u}</b><div class="bar"><i style="width:${p}%"></i></div></div>`; }).join('');
+  return `<section class="hero"><p>${esc([comp(m.l), round(m.r)].filter(Boolean).join(', '))}</p><div class="teams">${t(m.h)}<span class="num">${esc(m.h.s)}–${esc(m.a.s)}</span>${t(m.a)}</div>${m.h.p != null && m.a.p != null ? `<p>Luân lưu ${esc(m.h.p)}–${esc(m.a.p)}</p>` : ''}<p class="${m.st === 'in' ? 'count' : ''}">${esc(status(m))}</p><p>${day(m.d)}${m.v ? ', ' + esc(m.v) : ''}</p></section>`
+    + (m.st === 'post' ? `<section><a class="cta" href="${esc(highlightURL(m, s))}" target="_blank" rel="noopener noreferrer">Tìm highlight trên YouTube</a></section>` : '')
+    + (s ? (s.ev.some(e => kind(e.k) !== 'half') ? `<section><h2>Diễn biến</h2><ol class="box events">${s.ev.map(e => event(e, m)).join('')}</ol></section>` : '') + (bars ? `<section><h2>Thống kê</h2><div class="box stats"><div class="stat head"><b>${esc(m.h.n)}</b><span></span><b>${esc(m.a.n)}</b></div>${bars}</div></section>` : '')
+      : `<p class="empty">${openErr || 'Đang tải…'}</p>`);
+}
+function drawDetail(){ const m = openId && findMatch(openId); if(m) $('detail-body').innerHTML = viewDetail(m); }
+async function openDetail(id){ const m = findMatch(id); if(!m) return; openId = id; openErr = ''; drawDetail();
+  if(!$('detail').open){ $('detail').showModal(); history.pushState({detail: 1}, ''); } $('detail').scrollTop = 0; await reloadDetail(); }
+async function reloadDetail(){ const m = openId && findMatch(openId); if(!m || data('sum:' + m.id)?.done) return;
+  try{ await loadSummary(m); openErr = ''; }catch{ openErr = way === 'file' ? 'Bản lưu chưa có trận này. Đổi sang Wi-Fi rồi mở lại.' : 'Chưa tải được tóm tắt. Đóng rồi mở lại để thử lần nữa.'; }
+  if(openId === m.id) drawDetail(); }
+// Nút quay lại của điện thoại đóng màn hình tóm tắt thay vì thoát app.
+addEventListener('popstate', () => { if($('detail').open) $('detail').close(); });
+$('detail').addEventListener('close', () => { if($('detail').open) return; /* đã mở lại trước khi sự kiện này tới */ openId = null; if(history.state?.detail) history.back(); });
+
+/* ----- nhạc ----- */
+function drawMusic(){ const p = Music.playing(); $('sound').classList.toggle('on', p); $('sound').setAttribute('aria-label', p ? 'Tắt nhạc' : 'Cài đặt nhạc');
+  $('music-play').textContent = p ? 'Dừng' : 'Nghe thử'; $('music-on').checked = Music.on(); $('music-name').textContent = Music.song() ? 'Đang dùng: ' + Music.song() : 'Đang dùng: giai điệu có sẵn trong app (không lời)'; $('music-clear').hidden = !Music.song(); }
+Music.listen(drawMusic); Music.ready.then(drawMusic);
+$('music-on').addEventListener('change', e => Music.setOn(e.target.checked));
+$('music-file').addEventListener('change', async e => { const f = e.target.files[0]; e.target.value = ''; if(!f) return; $('music-msg').textContent = '';
+  try{ await Music.setFile(f); if(!await Music.play()) $('music-msg').textContent = 'Máy không phát được file này. Hãy thử file mp3 khác.'; }catch{ $('music-msg').textContent = 'Không lưu được file. Có thể máy hết chỗ trống hoặc đang ở chế độ ẩn danh.'; } drawMusic(); });
+// Trình duyệt chỉ cho phát tiếng sau khi người dùng chạm, nên nhạc bắt đầu ở lần chạm đầu tiên.
+addEventListener('click', e => { if(Music.on() && !Music.playing() && !e.target.closest('#sound,#music')) Music.play(); }, {once: true, capture: true});
+document.addEventListener('visibilitychange', () => { if(document.hidden) Music.stop(); });
+
 function render(){
   const t = state.tab, sx = document.querySelector('.chips')?.scrollLeft || 0;
   $('title').textContent = TABS.find(x => x[0] === t)[3];
   $('subnav').innerHTML = `<div class="seg">${(SUBS[t] || SUBS.league).map(([k, n]) => `<button type="button" data-sub="${k}" aria-pressed="${state.sub[t] === k}">${n}</button>`).join('')}</div>`;
   $('tabs').innerHTML = TABS.map(([k, g, n]) => `<button type="button" data-tab="${k}" ${k === t ? 'aria-current="page"' : ''}><span class="glyph">${g}</span>${n}</button>`).join('');
   $('main').innerHTML = t === 'mu' ? viewMU() : t === 'squad' ? viewSquad() : viewLeague(t);
-  const c = document.querySelector('.chips'); if(c) c.scrollLeft = sx; stamp();
+  const c = document.querySelector('.chips'); if(c) c.scrollLeft = sx; stamp(); drawDetail();
 }
 document.addEventListener('click', async e => {
   const b = e.target.closest('button'); if(!b) return; const d = b.dataset;
   if(b.id === 'refresh') return refresh(true);
+  if(d.open) return openDetail(d.open);
+  if(d.close) return $(d.close).close();
+  if(b.id === 'sound') return Music.playing() ? Music.stop() : (drawMusic(), $('music').showModal());
+  if(b.id === 'music-play') return Music.playing() ? Music.stop() : void Music.play();
+  if(b.id === 'music-clear') return void Music.clearFile().catch(() => {}).then(drawMusic);
   if(d.tab) state.tab = d.tab; else if(d.sub) state.sub[state.tab] = d.sub; else if(d.comp) state.comp = d.comp; else if(d.side){ state.side = d.side; return render(); }
   else if(d.go){ state.tab = d.go; state.sub[d.go] = 'table'; }
   else if(d.month){ const l = state.tab; state.month[l] = d.month; render(); scrollTo(0, 0);
@@ -335,6 +397,6 @@ document.addEventListener('click', async e => {
 const age5 = () => Date.now() - (load('last')?.t || 0);
 document.addEventListener('visibilitychange', () => { if(document.hidden) return; if(age5() > 12e4) refresh(); else pollLive(); });
 // Mỗi 30 giây: tải tỉ số nếu có trận đang đá. Mỗi 15 phút: tải lại toàn bộ.
-setInterval(() => { if(document.hidden) return; if(age5() > 15 * 6e4) return refresh(); pollLive(); if(state.tab === 'mu' && state.sub.mu === 'next' && $('count')) render(); }, 3e4);
+setInterval(() => { if(document.hidden) return; if(age5() > 15 * 6e4) return refresh(); pollLive(); if(openId && findMatch(openId)?.st === 'in') reloadDetail(); if(state.tab === 'mu' && state.sub.mu === 'next' && $('count')) render(); }, 3e4);
 if('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 prune(); render(); refresh();

@@ -24,10 +24,11 @@ App web cài lên điện thoại (iPhone và Android), dùng cá nhân.
 | Tỉ số trận đang đá | ESPN | 30 giây một lần khi app đang mở |
 | Đội hình ra sân chính thức | ESPN | Khoảng 1 tiếng trước trận, app hỏi lại mỗi phút |
 | Đội hình dự kiến | App tự tính từ 6 trận gần nhất và tin chấn thương | Mỗi lần cập nhật |
+| Diễn biến, thống kê sau trận | ESPN | Khi mở trận; trận đang đá thì 30 giây một lần |
 | Chấn thương đội 1 | Fantasy Premier League | GitHub lấy 2 lần/ngày |
 | U21, U18, cho mượn | Wikipedia | Mỗi ngày một lần khi mở app, hoặc bấm Cập nhật |
 
-Mạng nào không vào được ESPN (ví dụ một số mạng 4G) thì app tự dùng bản GitHub lưu sẵn, làm mới khoảng 15 phút một lần, và báo giờ của bản lưu.
+Mạng nào không vào được ESPN (ví dụ một số mạng 4G) thì app tự dùng bản GitHub lưu sẵn, GitHub hẹn 15 phút một lần nhưng thực tế có thể vài tiếng mới chạy, và báo giờ của bản lưu.
 
 Sang mùa mới app tự nhận lịch và giải đấu, không cần cài lại.
 ESPN không cam kết giữ nguyên nguồn này; nếu một mục báo "Chưa tải được" nhiều ngày thì cần sửa `app.js`.
