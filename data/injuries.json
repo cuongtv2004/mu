@@ -1,5 +1,5 @@
 {
- "updated": "2027-01-02T06:44:10+00:00",
+ "updated": "2027-01-02T13:46:42+00:00",
  "players": [
   {
    "name": "Youri Tielemans",
@@ -84,10 +84,10 @@
   {
    "name": "Lisandro Martínez",
    "dob": "1998-01-18",
-   "status": "d",
-   "news": "Unspecified injury - 75% chance of playing",
+   "status": "a",
+   "news": "",
    "since": "2026-12-07T15:00:06.115927Z",
-   "chance": 75
+   "chance": 100
   },
   {
    "name": "Leny Yoro",
@@ -100,10 +100,10 @@
   {
    "name": "Ayden Heaven",
    "dob": "2006-09-22",
-   "status": "a",
-   "news": "",
-   "since": "2026-12-13T20:30:06.295758Z",
-   "chance": 100
+   "status": "d",
+   "news": "Illness - 75% chance of playing",
+   "since": "2027-01-02T12:30:07.425005Z",
+   "chance": 75
   },
   {
    "name": "Noussair Mazraoui",
@@ -116,10 +116,10 @@
   {
    "name": "Luke Shaw",
    "dob": "1995-07-12",
-   "status": "a",
-   "news": "",
-   "since": "2026-12-05T22:30:06.051830Z",
-   "chance": 100
+   "status": "d",
+   "news": "Illness - 75% chance of playing",
+   "since": "2027-01-02T12:30:07.440243Z",
+   "chance": 75
   },
   {
    "name": "Harry Amass",
